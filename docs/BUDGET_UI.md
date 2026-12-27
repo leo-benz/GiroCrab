@@ -14,8 +14,10 @@ Das Geld auf den gewählten Konten wird Monat für Monat auf Kategorien verteilt
 - **Rest unter 0** mindert im nächsten Monat „Noch zu verteilen“; die Kategorie beginnt wieder bei 0. Mit „Überziehung in der
   Kategorie behalten“ (Kontextmenü am Rest) bleibt der negative Rest stattdessen in der Kategorie. Die Wahl gilt ab diesem
   Monat, bis sie geändert wird.
-- **Einnahmekategorien** (mit Unterkategorien; die nächstgelegene Einstellung gilt) sind Geld zum Verteilen, je Kategorie im
-  selben oder erst im nächsten Monat. Sie stehen nicht in der Tabelle.
+- **Einnahmen** sind alle Kategorien, deren „Rolle in Auswertungen“ „Einkommen“ oder „Gehalt“ ist (auch geerbt). Das Budget
+  hat dafür keine eigene Liste; eine geänderte Rolle wirkt sofort und für alle Monate. In den Budget-Einstellungen wird nur
+  gewählt, ob das Geld im selben oder erst im nächsten Monat verteilt werden kann; Unterkategorien folgen, bis sie selbst
+  eingestellt werden. Einnahmen stehen nicht in der Tabelle.
 - **Buchungen ohne Kategorie** verändern direkt „Noch zu verteilen“.
 - **Obergruppen** zeigen Summen. Buchungen direkt in einer Obergruppe bekommen darunter eine eigene Zeile.
 
@@ -35,7 +37,8 @@ Wird eine Kategorie mit einer anderen zusammengeführt, wandern ihre Beträge mi
 Der Plan reist im Tresor-Abbild mit (`SYNC_ABGLEICH.md`) und wird in `envelopes::merge_attached` zusammengeführt:
 - Jeder Betrag und jede Wahl „Überziehung behalten“ trägt einen eigenen Zeitstempel, die neuere Eingabe gewinnt. Beträge für
   verschiedene Kategorien oder Monate ergänzen sich.
-- Startmonat, Startguthaben, Konten und Einnahmekategorien gelten als eine Einstellung: Die neuere gewinnt als Ganzes.
+- Startmonat, Startguthaben, Konten und Verfügbarkeit der Einnahmen gelten als eine Einstellung: Die neuere gewinnt als Ganzes.
+  Die Rollen der Kategorien gleicht GiroCrab ohnehin ab.
 - Ein auf 0 gesetzter Betrag und ein gelöschtes Budget kommen von anderen Geräten nicht zurück.
 - Kategorien werden über ihre UUID zugeordnet, Konten wie beim übrigen Abgleich.
 - Geräte mit einer Version ohne Budget behalten ihren Tresor, zeigen den Plan nicht und verändern ihn auf anderen Geräten nicht.

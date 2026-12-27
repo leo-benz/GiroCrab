@@ -1,8 +1,7 @@
 import SwiftUI
 import GiroCrabCore
 
-/// Sets the envelope budget up or changes it: start, accounts and the categories whose bookings are
-/// money to assign.
+/// Sets the envelope budget up or changes it: start, accounts and when income can be assigned.
 struct BudgetSettingsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -12,7 +11,7 @@ struct BudgetSettingsSheet: View {
 
     @State private var start: BudgetMonth
     @State private var accountIDs: Set<Int64>
-    @State private var income: [EnvelopeIncome]
+    @State private var timing: BudgetIncomeTiming
     @State private var balanceText: String
     /// The starting balance follows start and accounts until the user types one.
     @State private var balanceIsSuggested: Bool
@@ -25,8 +24,7 @@ struct BudgetSettingsSheet: View {
         self.changed = changed
         _start = State(initialValue: BudgetMonth(year: Int(settings.startYear), month: Int(settings.startMonth)))
         _accountIDs = State(initialValue: Set(settings.accountIds))
-        // a category deleted meanwhile is no longer listed
-        _income = State(initialValue: settings.income.filter { i in model.categories.contains { $0.id == i.categoryId } })
+        _timing = State(initialValue: BudgetIncomeTiming(settings.income))
         _balanceText = State(initialValue: Money.plain(settings.startBalanceCents))
         _balanceIsSuggested = State(initialValue: current == nil)
     }
@@ -135,50 +133,42 @@ struct BudgetSettingsSheet: View {
     }
 
     private var incomeSection: some View {
-        Section {
-            ForEach($income, id: \.rowID) { $entry in
-                HStack {
-                    Text(path(entry.categoryId)).lineLimit(1).sensitive(.categoryNames)
-                    Spacer()
-                    Picker("Verfügbar", selection: $entry.nextMonth) {
-                        Text("Im selben Monat").tag(false)
-                        Text("Im nächsten Monat").tag(true)
-                    }
-                    .labelsHidden().fixedSize()
-                    Button("Entfernen", systemImage: "minus.circle") {
-                        income.removeAll { $0.categoryId == entry.categoryId }
-                    }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+        let income = model.envelopeIncomeCategories
+        return Section {
+            ForEach(income, id: \.budgetIncomeRowID) { category in
+                Picker(selection: Binding(
+                    get: { timing.isNextMonth(category, in: income) },
+                    set: { timing.set($0, for: category, in: income) }
+                )) {
+                    Text("Im selben Monat").tag(false)
+                    Text("Im nächsten Monat").tag(true)
+                } label: {
+                    Text(category.path).lineLimit(1).sensitive(.categoryNames)
                 }
             }
-            Menu("Einnahmekategorie hinzufügen") {
-                ForEach(model.categories.filter { c in !income.contains { $0.categoryId == c.id } }, id: \.id) { c in
-                    Button(c.path) { income.append(EnvelopeIncome(categoryId: c.id, nextMonth: false)) }
-                }
+            if income.isEmpty {
+                Text("Keine Kategorie hat die Rolle „Einkommen“ oder „Gehalt“.").foregroundStyle(Theme.secondary)
             }
-            .fixedSize()
         } header: {
             Text("Einnahmen").appSectionHeader()
         } footer: {
-            Text("Buchungen in diesen Kategorien und ihren Unterkategorien sind Geld zum Verteilen. Alle anderen Kategorien erhalten ein Budget.")
+            Text("Kategorien mit der Rolle „Einkommen“ oder „Gehalt“ sind Geld zum Verteilen, wahlweise erst im Folgemonat. Die Rolle ändern Sie in der Seitenleiste im Kontextmenü der Kategorie unter „Rolle in Auswertungen“.")
         }
     }
-
-    private func path(_ id: Int64) -> String { model.categories.first { $0.id == id }?.path ?? "" }
 
     private func save() {
         guard let balance else { return }
         error = model.saveEnvelopeSettings(EnvelopeSettings(
             startYear: Int32(start.year), startMonth: UInt32(start.month), startBalanceCents: balance,
-            accountIds: accountIDs.sorted(), income: income))
+            accountIds: accountIDs.sorted(), income: timing.stored(in: model.envelopeIncomeCategories)))
         guard error == nil else { return }
         changed()
         dismiss()
     }
 }
 
-private extension EnvelopeIncome {
+private extension GiroCrabCore.Category {
     /// Not the bare number: an account row of the same form can have it too, and the form then draws
     /// its groups around the wrong rows.
-    var rowID: String { "income-\(categoryId)" }
+    var budgetIncomeRowID: String { "income-\(id)" }
 }

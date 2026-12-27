@@ -63,19 +63,19 @@ extension AppModel {
         }
     }
 
-    /// First settings: the everyday accounts and the categories that count as income.
+    /// First settings: the everyday accounts. Income is every category with that role.
     func suggestedEnvelopeSettings(start: BudgetMonth) -> EnvelopeSettings {
         let everyday = envelopeAccounts.filter {
             $0.inTotal && [.checking, .creditCard, .paymentService, .cash].contains($0.kind)
         }
-        let isIncome = { (c: GiroCrabCore.Category) in c.effectiveRole == .income || c.effectiveRole == .salary }
-        let incomeIDs = Set(categories.filter(isIncome).map(\.id))
         return EnvelopeSettings(
             startYear: Int32(start.year), startMonth: UInt32(start.month), startBalanceCents: 0,
-            accountIds: everyday.map(\.id),
-            // the topmost ones: their sub-categories follow
-            income: categories.filter { c in isIncome(c) && !(c.parentId.map(incomeIDs.contains) ?? false) }
-                .map { EnvelopeIncome(categoryId: $0.id, nextMonth: false) })
+            accountIds: everyday.map(\.id), income: [])
+    }
+
+    /// Categories whose bookings are money to assign, in the order of the tree.
+    var envelopeIncomeCategories: [GiroCrabCore.Category] {
+        categories.filter { $0.effectiveRole == .income || $0.effectiveRole == .salary }
     }
 
     /// `--demo-seed --view budget`: a budget over three months in the demo vault, never in an own one.
@@ -94,6 +94,40 @@ extension AppModel {
                 setEnvelopeAmount(rounded, for: row.categoryId, in: BudgetMonth(m))
             }
         }
+    }
+}
+
+/// When the money of income categories can be assigned: only what differs from the category above.
+struct BudgetIncomeTiming: Equatable {
+    private(set) var nextMonth: [Int64: Bool]
+
+    init(_ stored: [EnvelopeIncome]) {
+        nextMonth = Dictionary(stored.map { ($0.categoryId, $0.nextMonth) }, uniquingKeysWith: { _, new in new })
+    }
+
+    /// `income`: the income categories.
+    func isNextMonth(_ category: GiroCrabCore.Category, in income: [GiroCrabCore.Category]) -> Bool {
+        if let own = nextMonth[category.id] { return own }
+        guard let parent = income.first(where: { $0.id == category.parentId }) else { return false }
+        return isNextMonth(parent, in: income)
+    }
+
+    /// The income categories below follow.
+    mutating func set(_ next: Bool, for category: GiroCrabCore.Category, in income: [GiroCrabCore.Category]) {
+        func clear(below id: Int64) {
+            for child in income where child.parentId == id {
+                nextMonth[child.id] = nil
+                clear(below: child.id)
+            }
+        }
+        clear(below: category.id)
+        nextMonth[category.id] = nil
+        if isNextMonth(category, in: income) != next { nextMonth[category.id] = next }
+    }
+
+    /// Without categories that are no income any more.
+    func stored(in income: [GiroCrabCore.Category]) -> [EnvelopeIncome] {
+        income.compactMap { c in nextMonth[c.id].map { EnvelopeIncome(categoryId: c.id, nextMonth: $0) } }
     }
 }
 

@@ -11730,17 +11730,6 @@
         }
       }
     },
-    "Buchungen in diesen Kategorien und ihren Unterkategorien sind Geld zum Verteilen. Alle anderen Kategorien erhalten ein Budget." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bookings in these categories and their subcategories are money to assign. All other categories get a budget."
-          }
-        }
-      }
-    },
     "Buchungen nach Konten" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18002,17 +17991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Income"
-          }
-        }
-      }
-    },
-    "Einnahmekategorie hinzufügen" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Income Category"
           }
         }
       }
@@ -25560,6 +25538,17 @@
         }
       }
     },
+    "Kategorien mit der Rolle „Einkommen“ oder „Gehalt“ sind Geld zum Verteilen, wahlweise erst im Folgemonat. Die Rolle ändern Sie in der Seitenleiste im Kontextmenü der Kategorie unter „Rolle in Auswertungen“." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Categories with the role “Income” or “Salary” are money to assign, optionally not before the following month. Change the role in the category’s context menu in the sidebar, under “Role in analytics”."
+          }
+        }
+      }
+    },
     "Kategorien prüfen und ordnen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26436,6 +26425,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No category selected"
+          }
+        }
+      }
+    },
+    "Keine Kategorie hat die Rolle „Einkommen“ oder „Gehalt“." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No category has the role “Income” or “Salary”."
           }
         }
       }
