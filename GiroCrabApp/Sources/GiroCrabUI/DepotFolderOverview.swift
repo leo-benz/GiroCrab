@@ -15,7 +15,7 @@ struct DepotFolderOverview: View {
 
     /// The live securities depots of the shown selection when it is a group of only those; nil otherwise.
     @MainActor static func depots(_ model: AppModel) -> [Account]? {
-        switch model.shownSelection {
+        switch model.listSelection {
         case .group, .bank, .userGroup: break
         default: return nil
         }

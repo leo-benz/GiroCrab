@@ -104,6 +104,8 @@ extension AppModel {
     #if os(macOS)
     func selectFromSidebar(_ selection: SidebarItem?) {
         let previous = sidebarSelection
+        showsColumnAfterRow = true
+        defer { showsColumnAfterRow = false }
         interactiveSidebarSelection = selection
         // only from one single account to another: picking several just to see their total marks nothing
         if autoReviewDelay == .onAccountSwitch, previous != selection,
@@ -380,6 +382,25 @@ extension AppModel {
         // The sidebar sums drop the account filter of a category view (#406) and take the period,
         // pay cycle or refresh a cancelled load would have brought (#1413).
         if categoriesAwaitRefresh || categoriesRequest != categorySumsRequest { reloadCategories() }
+    }
+
+    /// Shows the column of the new selection once its sidebar row is drawn as selected: building the view
+    /// takes several frames, and the click must not wait for it. While the selection moves on quickly
+    /// (arrow key held down in the sidebar) only the view it stops at is built.
+    func showSelectionSoon() {
+        let now = ContinuousClock.now
+        let quick = lastSidebarClick.map { now - $0 < .milliseconds(200) } ?? false
+        lastSidebarClick = now
+        columnTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(quick ? 120 : 16))
+            guard !Task.isCancelled else { return }
+            self?.showSelection()
+        }
+    }
+
+    func endPendingColumn() {
+        columnTask?.cancel()
+        columnTask = nil
     }
 
     /// `reloadFiguresNow` off the main thread, for a click: the two scans over all bookings alone

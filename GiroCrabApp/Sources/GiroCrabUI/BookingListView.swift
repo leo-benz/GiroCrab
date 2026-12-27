@@ -260,6 +260,9 @@ struct BookingStreamView: View {
             ClickModifiers.install()
             #endif
         }
+        #if os(macOS)
+        .modifier(ParkedListFocus(focused: $focused))
+        #endif
         .onKeyPress(.downArrow) { handleKey { model.moveSelection(1) } }
         .onKeyPress(.upArrow) { handleKey { model.moveSelection(-1) } }
         // Bild↓/Bild↑ page through the list, Pos1/Ende jump to its ends (GitHub #1561; Ende

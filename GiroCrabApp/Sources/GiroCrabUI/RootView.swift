@@ -565,15 +565,16 @@ struct MainSplitView: View {
 
     private var bookingColumn: some View {
         Group {
-            switch model.mainColumn {
-            case .documents: DocumentsView()
-            case .planned: PlannedPaymentsView()
-            case .directDebits: DirectDebitsView()
-            case .subscriptions: SubscriptionsView()
-            case .wealth: WealthView()
-            case .budget: BudgetView()
-            case .bookings: AccountColumn()
+            #if os(macOS)
+            let column = model.mainColumn
+            BookingColumnKeeper(column: column, showsList: column == .bookings && model.presentation == .bookings) {
+                BookingStreamView()
+            } other: {
+                columnContent
             }
+            #else
+            columnContent
+            #endif
         }
         #if os(iOS)
         // the booking list and the asset account bring their own ⋯ menu (`MainToolbar`)
@@ -585,6 +586,18 @@ struct MainSplitView: View {
         .frame(minHeight: 0, maxHeight: .infinity)
     }
 
+    @ViewBuilder private var columnContent: some View {
+        switch model.mainColumn {
+        case .documents: DocumentsView()
+        case .planned: PlannedPaymentsView()
+        case .directDebits: DirectDebitsView()
+        case .subscriptions: SubscriptionsView()
+        case .wealth: WealthView()
+        case .budget: BudgetView()
+        case .bookings: AccountColumn()
+        }
+    }
+
     #if os(macOS)
     /// macOS: the right pane sits next to the booking column in the `detail`
     /// column instead of the system `.inspector`. On macOS 27 the inspector
@@ -594,27 +607,30 @@ struct MainSplitView: View {
         NavigationSplitView(columnVisibility: $columns) {
             sidebar
         } detail: {
-            HStack(spacing: 0) {
-                bookingColumn
-                    .heldAtWidth(bookingHold.frozenWidth) { bookingWidth.value = $0 }
-                // Belege & Postbox has its own preview and Vermögen no booking list (#1808): the booking
-                // inspector has nothing to show there.
-                if showInspector, model.showsBookingInspector {
-                    inspectorSplitter
-                        .zIndex(1) // the grab zone overlaps the inspector's edge
-                    InspectorView()
-                        .frame(width: inspectorWidth * textScale)
-                        .frame(minHeight: 0, maxHeight: .infinity)
+            // A switch between views re-runs this column only: re-running the split view laid out the whole window.
+            ObservationScope {
+                HStack(spacing: 0) {
+                    ObservationScope { bookingColumn }
+                        .heldAtWidth(bookingHold.frozenWidth) { bookingWidth.value = $0 }
+                    // Belege & Postbox has its own preview and Vermögen no booking list (#1808): the booking
+                    // inspector has nothing to show there.
+                    if showInspector, model.showsBookingInspector {
+                        inspectorSplitter
+                            .zIndex(1) // the grab zone overlaps the inspector's edge
+                        InspectorView()
+                            .frame(width: inspectorWidth * textScale)
+                            .frame(minHeight: 0, maxHeight: .infinity)
+                    }
                 }
+                .frame(minHeight: 0, maxHeight: .infinity)
+                // while the sidebar divider is dragged the columns keep their width until release (#2914)
+                .freezesWidthWhileDraggingDivider()
+                // min widths: 240 (sidebar) + 560 + 280 (inspector) keep the minimum window size.
+                // Must not depend on `inspectorWidth`: the split view re-lays out whenever these
+                // change, which made the column jump while the splitter was dragged (#828).
+                .macColumnWidth(min: showInspector && model.showsBookingInspector ? 560 + InspectorWidth.minimum * textScale : 560,
+                                ideal: showInspector && model.showsBookingInspector ? 700 + InspectorWidth.standard * textScale : 700)
             }
-            .frame(minHeight: 0, maxHeight: .infinity)
-            // while the sidebar divider is dragged the columns keep their width until release (#2914)
-            .freezesWidthWhileDraggingDivider()
-            // min widths: 240 (sidebar) + 560 + 280 (inspector) keep the minimum window size.
-            // Must not depend on `inspectorWidth`: the split view re-lays out whenever these
-            // change, which made the column jump while the splitter was dragged (#828).
-            .macColumnWidth(min: showInspector && model.showsBookingInspector ? 560 + InspectorWidth.minimum * textScale : 560,
-                            ideal: showInspector && model.showsBookingInspector ? 700 + InspectorWidth.standard * textScale : 700)
         }
         .navigationSplitViewStyle(.balanced)
         .containerBackground(Theme.surfaces(surfaceStyle).row.color, for: .window)
@@ -1475,6 +1491,7 @@ struct ToolbarSearchField: View {
 /// shows the same field as an overlay at the top of the list and focuses it. It also shows while a search is active
 /// and the whole toolbar is hidden.
 struct ToolbarSearchFallback: ViewModifier {
+    @Environment(AppModel.self) private var model
     @Binding var text: String
     let showsLiteralSearch: Bool
     let searchLiterally: () -> Void
@@ -1509,7 +1526,9 @@ struct ToolbarSearchFallback: ViewModifier {
             .onChange(of: !toolbarShown && !text.isEmpty, initial: true) { _, unseen in if unseen { shown = true } }
             .onChange(of: toolbarShown) { _, visible in if visible { shown = false } }
             .onReceive(NotificationCenter.default.publisher(for: ToolbarSearch.fallbackRequest)) { request in
-                guard ToolbarSearch.isRequest(request, from: host.view?.window) else { return }
+                // not for the list kept behind another view (`BookingColumnKeeper`)
+                guard model.mainColumn == .bookings,
+                      ToolbarSearch.isRequest(request, from: host.view?.window) else { return }
                 shown = true
                 // the overlay field exists after this pass: it takes the focus then
                 DispatchQueue.main.async {

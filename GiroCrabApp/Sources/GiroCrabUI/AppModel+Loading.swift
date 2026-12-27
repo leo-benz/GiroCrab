@@ -449,19 +449,19 @@ extension AppModel {
 
     /// The list offers the account filter (#357): the category views, „Alle Konten“, account
     /// groups and „Neue Umsätze“. A single account has nothing to choose from.
-    var showsAccountFilter: Bool { Self.offersAccountFilter(shownSelection) }
+    var showsAccountFilter: Bool { Self.offersAccountFilter(listSelection) }
 
     /// The switch „Filter auch in den Kategorien anwenden“ (#1469) is offered wherever the sums do not follow the
     /// filters by themselves: „Alle Konten“, groups, banks, accounts and „Neue Umsätze“.
     var showsCategorySumsSwitch: Bool {
-        switch shownSelection {
+        switch listSelection {
         case .account, .accounts, .allAccounts, .group, .bank, .userGroup, .newBookings: true
         default: false
         }
     }
 
     /// The pin (#1469) sits in the filter row of the category views.
-    var showsCategorySumsPin: Bool { Self.isCategoryView(shownSelection) }
+    var showsCategorySumsPin: Bool { Self.isCategoryView(listSelection) }
 
     static func offersAccountFilter(_ selection: SidebarItem?) -> Bool {
         switch selection {
@@ -1416,7 +1416,7 @@ extension AppModel {
     }
 
     /// Accounts behind the header's expense pie: those of the selection shown (#1413).
-    var headerChartAccountIDs: [Int64] { chartAccountIDs(shownSelection) }
+    var headerChartAccountIDs: [Int64] { chartAccountIDs(listSelection) }
 
     static func trimmedHistory(_ all: [DailyBalance], from: String?, to: String?) -> [DailyBalance] {
         var points = all
@@ -1454,7 +1454,7 @@ extension AppModel {
     /// The loaded bookings; every filter of the list is applied by the core.
     /// „Neue Umsätze“ shows the bookings per account: ↑/↓ and ranges follow the cards.
     var visibleBookings: [Booking] {
-        shownSelection == .newBookings ? newBookingSections.flatMap(\.bookings) : bookings
+        listSelection == .newBookings ? newBookingSections.flatMap(\.bookings) : bookings
     }
 
     /// „Neue Umsätze“: the loaded bookings as one card per account.
@@ -1734,7 +1734,7 @@ extension AppModel {
 
     /// The shown selection displays order evidence instead of money KPIs —
     /// the displayed data, not the requested one, decides (review #1471).
-    var isOrderSelection: Bool { orderSelectionAccountIDs(of: shownSelection) != nil }
+    var isOrderSelection: Bool { orderSelectionAccountIDs(of: listSelection) != nil }
 
     /// The analyses cards show the investment dashboard only for money
     /// selections: a pure order selection is an evidence context even in the
@@ -1871,8 +1871,10 @@ extension AppModel {
         Int(page?.totalCount ?? UInt32(bookings.count))
     }
 
-    var title: String {
-        switch shownSelection {
+    var title: String { title(of: shownSelection) }
+
+    func title(of selection: SidebarItem?) -> String {
+        switch selection {
         case .allAccounts, .none: return String(localized: "Alle Konten")
         case .group(let id): return groups.first { $0.id == id }?.name ?? String(localized: "Gruppe")
         case .bank(let key): return bankGroup(for: key)?.name ?? String(localized: "Bank")
@@ -1895,7 +1897,7 @@ extension AppModel {
     /// – its sums come from the core, see `headerTotalSplit` – or not a total).
     /// Like the sum it shows: only effectively included accounts (#337).
     private var headerTotalAccounts: [Account]? {
-        switch shownSelection {
+        switch listSelection {
         case .allAccounts, .none: return liquidAccounts
         case .group(let id): return groups.first { $0.id == id }?.accounts.filter(\.inTotal)
         case .bank(let key): return bankGroup(for: key)?.accounts.filter(\.inTotal)
@@ -1909,14 +1911,14 @@ extension AppModel {
     /// (order accounts, an excluded group's own sum), so the split never shows another total.
     var headerTotalSplit: HeaderTotal.Split? {
         var items: [(currency: String, cents: Int64)]
-        if case .userGroup(let uuid) = shownSelection {
+        if case .userGroup(let uuid) = listSelection {
             guard let group = userGroups.first(where: { $0.uuid == uuid }) else { return nil }
             items = group.balances.map { ($0.currency, $0.cents) }
         } else {
             guard let accounts = headerTotalAccounts else { return nil }
             items = accounts.map { ($0.currency, $0.balanceCents) }
             // several picked accounts sum in EUR like the list (`sumCurrency`), even without a EUR account
-            if case .accounts = shownSelection, accounts.count > 1 { items.append(("EUR", 0)) }
+            if case .accounts = listSelection, accounts.count > 1 { items.append(("EUR", 0)) }
         }
         let split = HeaderTotal.split(items)
         return split.others.isEmpty ? nil : split
@@ -1937,7 +1939,7 @@ extension AppModel {
     /// (Festgeld, Bausparen, Depots, loans too). The header shows that second figure below „Verfügbar“ whenever it
     /// differs, so both numbers can be told apart. Base currency only, like the header total (#569).
     var headerOverallTotal: Int64? {
-        switch shownSelection {
+        switch listSelection {
         case .allAccounts, .none: break
         default: return nil
         }
@@ -1949,7 +1951,7 @@ extension AppModel {
 
     /// Display-only totals: the underlying headerBalance and Core sums stay booked.
     private var displayHeaderAccounts: [Account] {
-        if case .userGroup(let uuid) = shownSelection {
+        if case .userGroup(let uuid) = listSelection {
             return userGroupBalanceAccounts(uuid)
         }
         return headerTotalAccounts ?? []
@@ -1973,7 +1975,7 @@ extension AppModel {
     }
 
     func displayHeaderOverallTotal(showUsedCredit: Set<Int64>) -> Int64? {
-        switch shownSelection {
+        switch listSelection {
         case .allAccounts, .none: break
         default: return nil
         }
@@ -1985,18 +1987,18 @@ extension AppModel {
 
     /// Only today's point can reflect today's authorizations; never rewrite past history.
     func displayHistory(showUsedCredit: Set<Int64>) -> [DailyBalance] {
-        guard !showUsedCredit.isEmpty, !selectionFiguresMissing, shownSelection == sidebarSelection,
+        guard !showUsedCredit.isEmpty, !selectionFiguresMissing, listSelection == sidebarSelection,
               let snapshot = historyCreditSnapshot else { return history }
-        return snapshot.display(history, current: historyCreditContext(for: historyAccountIDs(shownSelection)), enabled: showUsedCredit)
+        return snapshot.display(history, current: historyCreditContext(for: historyAccountIDs(listSelection)), enabled: showUsedCredit)
     }
 
     private var headerBalanceUnsplit: (label: String, cents: Int64)? {
         // A group's or all accounts' total covers every account: no figure while accounts are filtered (#357).
-        switch shownSelection {
+        switch listSelection {
         case .group, .bank, .userGroup, .accounts, .allAccounts: if !categoryAccountIDs.isEmpty { return nil }
         default: break
         }
-        switch shownSelection {
+        switch listSelection {
         case .account(let id):
             return allAccounts.first { $0.id == id }.map { account in
                 if account.kind == .loan, isOffline(id), account.balanceCents <= 0 {
@@ -2035,7 +2037,7 @@ extension AppModel {
     /// `lastSyncText`.
     var headerSyncText: (text: String, help: String?)? {
         let accounts: [Account]
-        switch shownSelection {
+        switch listSelection {
         // Order evidence (e.g. shop orders) is no bank account: its import must not mark "Alle Konten" stale.
         case .allAccounts, .none: accounts = allAccounts.filter { $0.kind != .order }
         case .group(let id): accounts = groups.first { $0.id == id }?.accounts ?? []
@@ -2140,7 +2142,7 @@ extension AppModel {
     }
 
     private var listShowsSeveralAccounts: Bool {
-        switch shownSelection {
+        switch listSelection {
         case .account: false
         case .group(let id): (groups.first { $0.id == id }?.accounts.count ?? 0) > 1
         case .bank(let key): (bankGroup(for: key)?.accounts.count ?? 0) > 1

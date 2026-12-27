@@ -84,10 +84,14 @@ extension AppModel {
             switch presentation {
             case .securities: return depotTab != .activities && depotTab != .distributions
             case .tangible: return true
-            case .bookings:
-                return (demoActive || !allAccounts.isEmpty) && shownSelection != .newBookings
-                    && shownSelection != .uncategorized && !isOrderSelection && searchText.isEmpty
+            case .bookings: return listHasDiagram
             }
         }
+    }
+
+    /// `hasDiagram` for the booking list's own header, also while the list is hidden behind another view.
+    var listHasDiagram: Bool {
+        isUnlocked && (demoActive || !allAccounts.isEmpty) && listSelection != .newBookings
+            && listSelection != .uncategorized && !isOrderSelection && searchText.isEmpty
     }
 }

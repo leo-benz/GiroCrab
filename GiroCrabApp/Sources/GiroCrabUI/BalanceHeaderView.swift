@@ -145,7 +145,7 @@ struct StreamHeaderCard: View {
     @AppStorage(BalanceBarUnit.defaultsKey) private var barUnit: BalanceBarUnit = .automatic
 
     var account: Account? {
-        if case .account(let id) = model.shownSelection { return model.account(for: id) }
+        if case .account(let id) = model.listSelection { return model.account(for: id) }
         return nil
     }
 
@@ -250,7 +250,7 @@ struct StreamHeaderCard: View {
     /// „Alle Konten“ (#2560): what „Verfügbar“ counts (tooltip of its amount and label); empty elsewhere.
     /// Points to the total below only while that row is shown.
     var availableHelp: String {
-        switch model.shownSelection {
+        switch model.listSelection {
         case .allAccounts, .none:
             let counted = String(localized: "„Verfügbar“ zählt Giro-, Tagesgeld-, Karten-, Zahlungsdienst- und Bargeldkonten sowie eingerechnete Bestellkonten – ohne Festgeld, Bausparen, Depots und Kredite.")
             guard model.displayHeaderOverallTotal(showUsedCredit: usedCreditIDs) != nil else { return counted }
@@ -278,7 +278,7 @@ struct StreamHeaderCard: View {
     }
 
     var isCategory: Bool {
-        if case .category = model.shownSelection { return true }
+        if case .category = model.listSelection { return true }
         return false
     }
 
@@ -334,7 +334,7 @@ struct StreamHeaderCard: View {
                 .frame(height: headerChartHeight)
         } else if chartStyle == .pie {
             Group {
-                if case .category(let id) = model.shownSelection {
+                if case .category(let id) = model.listSelection {
                     HeaderPieChart(
                         slices: HeaderPieSlices.fold(HeaderPieSlices.subcategories(of: id, in: model.categories), limit: HeaderPieSlices.limit),
                         emptyText: "Keine Buchungen im Zeitraum"
@@ -347,7 +347,7 @@ struct StreamHeaderCard: View {
             }
             .contextMenu { ChartStyleInlinePicker() }
             .frame(height: headerChartHeight)
-        } else if case .category = model.shownSelection {
+        } else if case .category = model.listSelection {
             CategorySumChart(sums: model.categoryHistory, style: chartStyle)
                 .frame(height: headerChartHeight)
         } else {
@@ -733,8 +733,11 @@ struct StreamHeaderCard: View {
     #endif
 
     /// One-click filters (Golden Gate, #1866): the „Ohne Kategorie“ list and the status filter „Neu“.
+    /// In a scope of its own: it follows the sidebar's choice before the list does.
+    private var uncategorizedPill: some View { ObservationScope { uncategorizedPillContent } }
+
     @ViewBuilder
-    private var uncategorizedPill: some View {
+    private var uncategorizedPillContent: some View {
         // like the sidebar: with a booking filter on there is no „Ohne Kategorie“ list
         if model.scope == .all {
             let active = model.sidebarSelection == .uncategorized
@@ -2138,7 +2141,7 @@ private struct HoverObservers: ViewModifier {
 
 /// Builds `content` in a body of its own: observable state it reads invalidates this view,
 /// not the one that made the closure.
-private struct ObservationScope<Content: View>: View {
+struct ObservationScope<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View { content() }
 }
