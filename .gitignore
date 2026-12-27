@@ -120,6 +120,7 @@ __pycache__/
 *.log
 *.jsonl
 dist/
+dist-test/
 
 # Local build output (xcframework staging etc.)
 /build/

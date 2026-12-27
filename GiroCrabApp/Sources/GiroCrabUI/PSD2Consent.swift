@@ -133,7 +133,8 @@ extension AppModel {
 
     func startAutoSync() {
         autoSyncTask?.cancel()
-        guard !isDemo else { return }
+        // A test copy next to the normal app would use up the few unattended fetches a bank allows per day.
+        guard !isDemo, !AppVariant.isTest else { return }
         #if os(macOS)
         observeScreenLock()
         #endif
