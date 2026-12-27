@@ -8,6 +8,10 @@
 #                                        # Drive folder (AppVariant.swift); no updates, no link scheme.
 #                                        # GIROCRAB_SIGN_IDENTITY: identity that stays the same between
 #                                        # builds, so the keychain does not ask again after each one.
+#   ./package-macos-app.sh --fork        # dist-fork/GiroCrab.app: takes the place of the normal app (same
+#                                        # bundle id, so same vault and settings) without in-app updates,
+#                                        # which would replace it with the official release.
+#                                        # GIROCRAB_SIGN_IDENTITY as above.
 #
 # Requirements: macOS 15+, Xcode 16+, rustup (aarch64-apple-darwin)
 set -euo pipefail
@@ -15,15 +19,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-TEST_COPY=0
+TEST_COPY=0; FORK=0
 case "${1:-}" in
   "") ;;
   --test-copy) TEST_COPY=1 ;;
+  --fork) FORK=1 ;;
   *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
 
 DIST=dist; APP_NAME="GiroCrab"; BUNDLE_ID="app.girocrab.mac"
 if [ "$TEST_COPY" = 1 ]; then DIST=dist-test; APP_NAME="GiroCrab Test"; BUNDLE_ID="app.girocrab.mac.test"; fi
+if [ "$FORK" = 1 ]; then DIST=dist-fork; fi
 APP="$DIST/$APP_NAME.app"
 ZIP="dist/GiroCrab-macOS-arm64.zip"
 VERSION="${GIROCRAB_VERSION:-$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)}"
@@ -44,8 +50,8 @@ fi
 # One signed feed for all channels, attached to the latest stable release
 # (GitHub's "latest" never points at a pre-release or draft). Beta/nightly
 # items are filtered by Sparkle channel in the app.
-# A test copy must not replace itself with the official release.
-if [ "$TEST_COPY" = 1 ]; then SPARKLE_PUBLIC_KEY=""; fi
+# A test copy or fork must not replace itself with the official release.
+if [ "$TEST_COPY" = 1 ] || [ "$FORK" = 1 ]; then SPARKLE_PUBLIC_KEY=""; fi
 SPARKLE_FEED_URL="${GIROCRAB_SPARKLE_FEED_URL:-https://github.com/GiroCrab/GiroCrab/releases/latest/download/appcast.xml}"
 
 # Skip the Rust build when generated/ already matches sources, release profile and
@@ -197,8 +203,8 @@ xcrun xcstringstool compile GiroCrabApp/Xcode/App/Localizable.xcstrings --output
 # InfoPlist: only English; German stays the Info.plist value above.
 xcrun xcstringstool compile GiroCrabApp/Xcode/App/InfoPlist.xcstrings --language en --output-directory "$APP/Contents/Resources"
 
-if [ "$TEST_COPY" = 1 ]; then
-  echo "==> Signing the test copy"
+if [ "$TEST_COPY" = 1 ] || [ "$FORK" = 1 ]; then
+  echo "==> Signing the local build"
   scripts/sign-app.sh "${GIROCRAB_SIGN_IDENTITY:--}" "$APP"
   echo "Done: $APP"
   exit 0
