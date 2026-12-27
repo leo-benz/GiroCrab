@@ -72,8 +72,15 @@ impl Fixture {
         db.last_insert_rowid()
     }
 
-    /// A budget from January 2025 on.
+    fn role(&self, category: i64, role: CategoryRole) {
+        self.v.set_category_role(category, Some(role)).unwrap();
+    }
+
+    /// A budget from January 2025 on; the listed categories get the role of income.
     fn plan(&self, start_balance_cents: i64, income: &[(i64, bool)]) {
+        for &(category, _) in income {
+            self.role(category, CategoryRole::Income);
+        }
         self.v
             .save_envelope_settings(EnvelopeSettings {
                 start_year: 2025,
@@ -179,6 +186,35 @@ fn income_can_be_held_for_the_next_month_and_covers_subcategories() {
     let february = f.month(2);
     assert_eq!(february.income_cents, 2_000_00);
     assert_eq!(february.to_budget_cents, 2_005_00);
+}
+
+#[test]
+fn income_follows_the_role_of_the_category() {
+    let f = Fixture::new();
+    let (work, food) = (f.cat("T-Arbeit", None), f.cat("T-Essen", None));
+    let (salary, travel) = (f.cat("T-Lohn", Some(work)), f.cat("T-Fahrt", Some(work)));
+    f.plan(0, &[]);
+    f.tx("2025-01-05", 1_000_00, Some(salary));
+    f.tx("2025-01-06", -40_00, Some(travel));
+    assert_eq!(f.month(1).income_cents, 0);
+    assert_eq!(row(&f.month(1), salary).balance_cents, 1_000_00);
+
+    // nothing to change in the budget: the role alone decides, for the categories below as well
+    f.role(work, CategoryRole::Salary);
+    f.role(travel, CategoryRole::Consumption);
+    let january = f.month(1);
+    assert_eq!(january.income_cents, 1_000_00);
+    let shown = |id: i64| january.rows.iter().any(|r| r.category_id == id);
+    assert!(!shown(work) && !shown(salary));
+    let travel_row = row(&january, travel);
+    assert_eq!((travel_row.balance_cents, travel_row.depth), (-40_00, 0));
+
+    // a setting left from an income category does not make an expense income
+    f.plan(0, &[(food, true)]);
+    f.role(food, CategoryRole::Consumption);
+    f.tx("2025-01-07", -10_00, Some(food));
+    assert_eq!(f.month(1).held_cents, 0);
+    assert_eq!(row(&f.month(1), food).balance_cents, -10_00);
 }
 
 #[test]

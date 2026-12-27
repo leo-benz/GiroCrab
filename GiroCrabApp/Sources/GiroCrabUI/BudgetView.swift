@@ -18,7 +18,7 @@ struct BudgetView: View {
 
     private var token: String {
         "\(month.year)-\(month.month)#\(fit.months)#\(revision)#\(model.totalsVersion)#\(model.bookings.count)#"
-            + model.categories.map { "\($0.id):\($0.parentId ?? 0):\($0.name):\($0.totalCents)" }.joined(separator: ",")
+            + model.categories.map { "\($0.id):\($0.parentId ?? 0):\($0.name):\($0.totalCents):\($0.effectiveRole)" }.joined(separator: ",")
     }
 
     private var collapsed: Set<Int64> { Set(collapsedRaw.split(separator: ",").compactMap { Int64($0) }) }

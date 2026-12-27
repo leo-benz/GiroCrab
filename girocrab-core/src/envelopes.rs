@@ -10,6 +10,9 @@
 //! of two of them. The newest edit wins, for each amount on its own and for the settings as a
 //! whole. Builds without this module keep the document of their own vault and ignore a peer's.
 //!
+//! Which categories are income follows from their role (`Category.effective_role`); the plan only
+//! knows when their money can be assigned.
+//!
 //! Counted are the bookings that move the balance of an account (`balances::counts_sql`), with
 //! their stored amounts. Hence, for every month up to the newest booking:
 //! `to_budget + envelopes + overspending + income held for next month = balance of the accounts`.
@@ -59,7 +62,8 @@ struct Settings {
     start: String,
     start_balance_cents: i64,
     accounts: Vec<i64>,
-    /// Income category → its money can be assigned from the following month on.
+    /// Income category → its money can be assigned from the following month on. Not listed = as the
+    /// category above it, else in the same month. Ignored for a category without an income role.
     income: BTreeMap<i64, bool>,
 }
 
@@ -302,11 +306,13 @@ struct Node {
     name: String,
     sf_symbol: String,
     color_hex: String,
-    /// Income (own setting or that of the closest ancestor); `Some(true)` = for the next month.
+    /// Income by its role; `Some(true)` = for the next month (own setting or that of the closest
+    /// income category above).
     income: Option<bool>,
 }
 
 fn tree(db: &Connection, income: &BTreeMap<i64, bool>) -> CoreResult<Vec<Node>> {
+    let roles = Vault::category_roles(db)?;
     let mut rows = Vault::category_rows(db)?;
     rows.sort_by(|a, b| a.5.cmp(&b.5).then_with(|| a.2.cmp(&b.2)));
     let known: std::collections::HashSet<i64> = rows.iter().map(|r| r.0).collect();
@@ -327,18 +333,22 @@ fn tree(db: &Connection, income: &BTreeMap<i64, bool>) -> CoreResult<Vec<Node>> 
     while let Some((i, parent)) = stack.pop() {
         let r = &rows[i];
         let above = parent.map(|p| &nodes[p]);
+        let earns = roles
+            .get(&r.0)
+            .is_some_and(|(role, _)| matches!(role, CategoryRole::Income | CategoryRole::Salary));
         let node = Node {
             id: r.0,
             parent,
-            depth: above.map_or(0, |p| p.depth + 1),
+            // an income category has no row: what is spent below it moves up to its place
+            depth: above.map_or(0, |p| p.depth + u32::from(p.income.is_none())),
             has_children: false,
             name: r.2.clone(),
             sf_symbol: r.3.clone(),
             color_hex: r.4.clone(),
-            income: income
-                .get(&r.0)
-                .copied()
-                .or_else(|| above.and_then(|p| p.income)),
+            income: earns.then(|| {
+                let own = income.get(&r.0).copied();
+                own.or_else(|| above?.income).unwrap_or(false)
+            }),
         };
         nodes.push(node);
         let at = nodes.len() - 1;

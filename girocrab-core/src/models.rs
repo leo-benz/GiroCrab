@@ -1647,7 +1647,9 @@ pub struct EnvelopeSettings {
     /// Money on the accounts when the start month begins.
     pub start_balance_cents: i64,
     pub account_ids: Vec<i64>,
-    /// Categories (with their sub-categories) whose bookings are money to assign.
+    /// When the money of income categories can be assigned. Which categories are income follows
+    /// from their role; one that is not listed counts like the category above it, else in the same
+    /// month.
     pub income: Vec<EnvelopeIncome>,
 }
 

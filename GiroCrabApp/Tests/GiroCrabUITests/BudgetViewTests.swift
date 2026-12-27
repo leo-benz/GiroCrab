@@ -33,7 +33,7 @@ final class BudgetViewTests: XCTestCase {
         XCTAssertTrue(state.months.isEmpty)
     }
 
-    /// The suggestion covers money in EUR and takes the topmost income categories only.
+    /// The suggestion covers money in EUR.
     func testSuggestedSettings() throws {
         let model = makeModel()
         let settings = model.suggestedEnvelopeSettings(start: .current())
@@ -43,13 +43,43 @@ final class BudgetViewTests: XCTestCase {
             XCTAssertEqual(account.currency, "EUR")
             XCTAssertFalse([.loan, .brokerage, .order].contains(account.kind))
         }
-        let chosen = Set(settings.income.map(\.categoryId))
-        XCTAssertFalse(chosen.isEmpty)
-        for id in chosen {
-            let category = try XCTUnwrap(model.categories.first { $0.id == id })
-            XCTAssertTrue([.income, .salary].contains(category.effectiveRole))
-            XCTAssertFalse(category.parentId.map(chosen.contains) ?? false)
+    }
+
+    /// „Rolle in Auswertungen“ decides what is income, also after the budget was set up.
+    func testIncomeFollowsTheRoleOfTheCategory() async throws {
+        let model = makeModel("--view", "budget")
+        func rows() async throws -> Set<Int64> {
+            let state = await model.envelopeState(from: .current(), count: 1)
+            return Set(try XCTUnwrap(state?.months.first).rows.map(\.categoryId))
         }
+        let before = try await rows()
+        XCTAssertFalse(model.envelopeIncomeCategories.isEmpty)
+        XCTAssertTrue(before.isDisjoint(with: model.envelopeIncomeCategories.map(\.id)))
+        let spending = try XCTUnwrap(model.categories.first { c in
+            before.contains(c.id) && !model.categories.contains { $0.parentId == c.id }
+        })
+        model.setCategoryRole(spending.id, .income)
+        XCTAssertTrue(model.envelopeIncomeCategories.contains { $0.id == spending.id })
+        let after = try await rows()
+        XCTAssertFalse(after.contains(spending.id))
+    }
+
+    func testCategoriesBelowFollowUntilTheyAreSetThemselves() throws {
+        let model = makeModel()
+        let income = model.envelopeIncomeCategories
+        let child = try XCTUnwrap(income.first { c in income.contains { $0.id == c.parentId } })
+        let parent = try XCTUnwrap(income.first { $0.id == child.parentId })
+        var timing = BudgetIncomeTiming([])
+        XCTAssertFalse(timing.isNextMonth(child, in: income))
+        timing.set(true, for: parent, in: income)
+        XCTAssertTrue(timing.isNextMonth(child, in: income))
+        timing.set(false, for: child, in: income)
+        XCTAssertFalse(timing.isNextMonth(child, in: income))
+        XCTAssertEqual(timing.stored(in: income).count, 2)
+        timing.set(true, for: child, in: income)
+        XCTAssertEqual(timing.stored(in: income), [EnvelopeIncome(categoryId: parent.id, nextMonth: true)])
+        // a category that is no income any more is not stored
+        XCTAssertTrue(timing.stored(in: []).isEmpty)
     }
 
     func testAssigningMoneyReducesWhatIsLeftToAssign() async throws {
