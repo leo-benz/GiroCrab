@@ -150,6 +150,48 @@ extension AppModel {
     /// The selected bookings in list order.
     var selectedBookings: [Booking] { visibleBookings.filter { selectedBookingIDs.contains($0.id) } }
 
+    /// The booking the inspector shows: the selected one, or for a moment the one before it.
+    var inspectorBooking: Booking? { laggingInspectorBooking ?? selectedBooking }
+
+    /// Runs a selection made in the list so that the row is marked at once: rebuilding the inspector
+    /// costs several frames, so it follows after the marked row is drawn, and while rows change
+    /// quickly (arrow key held down) only when they come to rest. Every other selection (jumps,
+    /// reloads, an edit) takes the inspector along right away.
+    func selectFromList(_ select: () -> Void) {
+        #if os(macOS)
+        let now = ContinuousClock.now
+        let quick = lastListSelection.map { now - $0 < .milliseconds(200) } ?? false
+        lastListSelection = now
+        guard !isMultiSelection, let shown = inspectorBooking else { return select() }
+        inspectorLagTask?.cancel()
+        laggingInspectorBooking = shown
+        selectsFromList = true
+        select()
+        selectsFromList = false
+        guard !isMultiSelection, selectedBooking != nil, selectedBookingID != shown.id else { return finishInspectorLag() }
+        inspectorLagTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(quick ? 150 : 16))
+            guard !Task.isCancelled else { return }
+            self?.finishInspectorLag()
+        }
+        #else
+        select() // the inspector opens as a sheet on this booking
+        #endif
+    }
+
+    /// The inspector follows the selection, with the history and the suggestion of its booking.
+    private func finishInspectorLag() {
+        endInspectorLag()
+        loadMerchantStats()
+        loadCategorySuggestion(keepShown: true)
+    }
+
+    func endInspectorLag() {
+        inspectorLagTask?.cancel()
+        inspectorLagTask = nil
+        if laggingInspectorBooking != nil { laggingInspectorBooking = nil }
+    }
+
     /// Click on a booking row: plain = only this one, `toggle` (⌘) adds or
     /// removes it, `extend` (⇧) selects the range from the current booking.
     func selectBooking(_ id: Booking.ID, toggle: Bool = false, extend: Bool = false, fromListClick: Bool = false) {
@@ -165,6 +207,11 @@ extension AppModel {
                 }
             } else {
                 selectedBookingIDs.insert(id)
+                selectedBookingID = id
+            }
+        } else if fromListClick {
+            selectFromList {
+                selectedBookingIDs = [id]
                 selectedBookingID = id
             }
         } else {
@@ -983,9 +1030,11 @@ extension AppModel {
     func moveSelection(_ delta: Int) {
         let list = visibleBookings
         guard let move = Self.keyboardMove(ids: list.map(\.id), current: selectedBookingID, delta: delta) else { return }
-        selectedBookingIDs = []
         keyboardSelectedBookingID = list[move.index].id
-        selectedBookingID = list[move.index].id
+        selectFromList {
+            selectedBookingIDs = []
+            selectedBookingID = list[move.index].id
+        }
         if move.rescroll { keyboardScrollToken &+= 1 }
     }
 

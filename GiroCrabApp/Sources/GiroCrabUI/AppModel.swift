@@ -636,17 +636,24 @@ public final class AppModel {
                 selectedBookingIDs = []
             }
             // Cached per merchant; reloadMerchantStats() would drop the cache on every click.
-            loadMerchantStats()
+            // A move through the list loads both once the inspector follows (`selectFromList`).
+            if !selectsFromList { endInspectorLag(); loadMerchantStats() }
             if selectedBookingID != oldValue {
                 // The balance chart's marker follows the selected booking (#593). Set here, it
                 // lands in the selection's own update; set by the list's `onChange` afterwards,
                 // it cost the whole window one more pass (after every click, arrow key and load).
                 if let day = selectedBooking?.bookingDate, scrollFocusDay != day { scrollFocusDay = day }
-                loadCategorySuggestion()
+                if !selectsFromList { loadCategorySuggestion() }
                 scheduleAutoReview()
             }
         }
     }
+    /// What the inspector still shows right after a click or an arrow key in the list (`selectFromList`);
+    /// nil = the selected booking.
+    var laggingInspectorBooking: Booking?
+    @ObservationIgnored var inspectorLagTask: Task<Void, Never>?
+    @ObservationIgnored var selectsFromList = false
+    @ObservationIgnored var lastListSelection: ContinuousClock.Instant?
     /// Bumped when a keyboard move keeps the selected row (Pos1 on the first row, Ende/Bild↓ on
     /// the last): `selectedBookingID` does not change then, so `SelectionScroller` scrolls on this.
     var keyboardScrollToken = 0
@@ -2577,6 +2584,7 @@ public final class AppModel {
         dashboardTask?.cancel()
         endSelectionLoad()
         endFiguresLoad()
+        endInspectorLag()
         dropPendingPage()
         // a ⌘A or a jump waiting at lock time must not run on the first list after unlocking (#1696)
         selectAllAfterReload = false
