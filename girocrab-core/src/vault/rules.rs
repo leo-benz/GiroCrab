@@ -449,6 +449,8 @@ impl Vault {
             enabled: true,
             ..rule
         };
+        // Same check as `save_rule`: the editor must not offer a pattern that can't be saved.
+        let rule = crate::rules::CompiledRule::compile_supported(rule)?.rule;
         let set = Self::resolved_set(&db, vec![rule], RuleScope::new(false, None))?;
         let mut stmt = db.prepare(&format!(
             "SELECT {} FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -771,11 +773,39 @@ mod expression_rule_tests {
             )
             .unwrap();
         assert_eq!(hits, 1, "only the REWE debit");
-        let err = v.save_rule(Rule {
+        let unsupported = Rule {
             pattern: "reference:X".into(),
-            ..rule
-        });
+            ..rule.clone()
+        };
+        let preview = v.preview_rule(unsupported.clone(), 10);
+        assert!(preview.is_err(), "the preview says so before saving");
+        let err = v.save_rule(unsupported);
         assert!(err.is_err(), "unsupported field can't be saved");
+
+        // the stored SEPA references: mandate and creditor id
+        v.db()
+            .unwrap()
+            .execute(
+                "UPDATE transactions SET mandate_id = 'MND-4711', creditor_id = 'DE98ZZZ09999999999'
+                 WHERE external_id = 'T3'",
+                [],
+            )
+            .unwrap();
+        for pattern in ["mandate:MND-4711", "creditor_id:DE98ZZZ09999999999"] {
+            let by_ref = Rule {
+                pattern: pattern.into(),
+                ..rule.clone()
+            };
+            let found = v.preview_rule(by_ref.clone(), 10).unwrap();
+            assert_eq!(found.len(), 1, "{pattern}");
+            assert_eq!(found[0].counterparty, "Lidl", "{pattern}");
+            let id = v.save_rule(by_ref).unwrap();
+            v.apply_rules(false).unwrap();
+            let listed = v.list_rules().unwrap();
+            let saved = listed.iter().find(|r| r.id == id).unwrap();
+            assert_eq!(saved.match_count, 1, "{pattern}");
+            v.delete_rule(id).unwrap();
+        }
         let _ = std::fs::remove_file(p);
     }
 }

@@ -420,7 +420,13 @@ fn load_rows(
             crate::planning::entry_sql::is_split("t")
         ))?
         .query_map([serde_json::to_string(ids)?], |r| {
-            Ok((RuleRow::read(r)?, r.get(12)?, r.get(13)?, r.get(14)?))
+            let next = RuleRow::NEXT_COLUMN;
+            Ok((
+                RuleRow::read(r)?,
+                r.get(next)?,
+                r.get(next + 1)?,
+                r.get(next + 2)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
     Ok(rows)
