@@ -1208,9 +1208,14 @@ struct BookingRow: View {
                             } else {
                                 secondaryMeta
                             }
-                            ViewThatFits(in: .horizontal) {
-                                BookingTagPills(tags: booking.tags)
+                            // most bookings have no tags: `ViewThatFits` builds and measures both every time
+                            if booking.tags.isEmpty {
                                 Color.clear.frame(width: 0, height: 0)
+                            } else {
+                                ViewThatFits(in: .horizontal) {
+                                    BookingTagPills(tags: booking.tags)
+                                    Color.clear.frame(width: 0, height: 0)
+                                }
                             }
                         }
                         .bookingNoteOccupied()

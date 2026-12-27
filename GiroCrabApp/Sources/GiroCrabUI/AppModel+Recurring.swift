@@ -19,6 +19,12 @@ extension AppModel {
         loadSubscriptionData()
     }
 
+    /// The current recurring data without holding the main thread; joins the load the click into the column started.
+    func loadRecurring() async {
+        if figuresLoadTask == nil { startFiguresLoad() }
+        await figuresLoadTask?.value
+    }
+
     /// The recurring series a booking belongs to, if any.
     func recurringSeries(for b: Booking) -> RecurringSeries? {
         guard !b.recurrenceKey.isEmpty else { return nil }

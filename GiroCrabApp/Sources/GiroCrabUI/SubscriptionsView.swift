@@ -73,7 +73,8 @@ struct SubscriptionsView: View {
         .safeAreaInset(edge: .top, spacing: 0) { band(items) }
         .background(Theme.canvas)
         .task {
-            model.refreshRecurring()
+            await model.loadRecurring()
+            guard !Task.isCancelled else { return }
             model.reconcileSubscriptionKeys()
             model.seedDemoSubscriptions()
             await model.reloadSubscriptionBookings()
