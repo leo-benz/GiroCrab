@@ -254,7 +254,13 @@ public final class AppModel {
         }
         didSet {
             // Without a background load the column follows at once; otherwise when the load publishes.
-            defer { if selectionLoadTask == nil { showSelection() } }
+            // After a click in the sidebar the marked row is drawn first (`selectFromSidebar`).
+            defer {
+                if selectionLoadTask == nil {
+                    if showsColumnAfterRow, MainColumn(sidebarSelection) != .bookings { showSelectionSoon() } else { showSelection() }
+                }
+            }
+            endPendingColumn()
             if oldValue != sidebarSelection {
                 noteNavigation()
                 refreshSelectedAccountEligibility()
@@ -303,13 +309,21 @@ public final class AppModel {
             if !Self.keepsDetailSheet(from: mainColumn, to: column, presentation: presentation) { showBookingSheet = false }
             #endif
             mainColumn = column
-            showsOverview = shownSelection == .allAccounts
-            showsNewBookings = shownSelection == .newBookings
-            // „Neue Umsätze“ orders the stream by account card (`visibleBookings`)
-            if (oldValue == .newBookings) != showsNewBookings { rebuildDayGroups() }
+            if column == .bookings {
+                let previous = listSelection
+                listSelection = shownSelection
+                showsOverview = shownSelection == .allAccounts
+                showsNewBookings = shownSelection == .newBookings
+                // „Neue Umsätze“ orders the stream by account card (`visibleBookings`)
+                if (previous == .newBookings) != showsNewBookings { rebuildDayGroups() }
+            }
             refreshAccountMarkerVisibility()
         }
     }
+    /// What the booking list shows. It equals `shownSelection` while the list is on screen and stays as it is
+    /// behind Vermögen, Budget, Geplant …: the hidden list (`BookingColumnKeeper`) then has nothing to update.
+    /// The list, its header and figures read this one.
+    private(set) var listSelection: SidebarItem? = .allAccounts
     /// The kind of view the booking column shows; follows `shownSelection`. The split view
     /// and other window-level views read this instead of the selection: assigning an equal
     /// value does not notify, so a switch between accounts or categories leaves them alone
@@ -328,6 +342,7 @@ public final class AppModel {
     private(set) var shownSalaryCycle: SalaryCycle?
     /// The column now shows `sidebarSelection` in `period` (its data is in, or the placeholder stands in).
     func showSelection() {
+        endPendingColumn()
         shownSelection = sidebarSelection
         shownPeriod = requestedPeriod
         shownSalaryCycle = salaryCycle
@@ -507,7 +522,7 @@ public final class AppModel {
     }
 
     var showsSubcategoryFilter: Bool {
-        if case .category? = shownSelection { return true }
+        if case .category? = listSelection { return true }
         return false
     }
 
@@ -1235,6 +1250,10 @@ public final class AppModel {
     @ObservationIgnored var selectionLoadTask: Task<Void, Never>?
     /// Figures of a column without a booking list, loading in the background (`startFiguresLoad`).
     @ObservationIgnored var figuresLoadTask: Task<Void, Never>?
+    /// The column that follows a click in the sidebar one frame later (`showSelectionSoon`).
+    @ObservationIgnored var columnTask: Task<Void, Never>?
+    @ObservationIgnored var showsColumnAfterRow = false
+    @ObservationIgnored var lastSidebarClick: ContinuousClock.Instant?
     /// A selection load has run longer than `selectionPlaceholderDelay`: list and chart are
     /// empty and show the loading placeholder until it publishes.
     var isLoadingSelection = false
@@ -2585,6 +2604,7 @@ public final class AppModel {
         endSelectionLoad()
         endFiguresLoad()
         endInspectorLag()
+        endPendingColumn()
         dropPendingPage()
         // a ⌘A or a jump waiting at lock time must not run on the first list after unlocking (#1696)
         selectAllAfterReload = false

@@ -9,7 +9,7 @@ struct InvestmentDashboardView: View {
 
     var body: some View {
         if let d = model.dashboard {
-            let totalInBand = model.shownSelection != .newBookings && model.shownSelection != .uncategorized
+            let totalInBand = model.listSelection != .newBookings && model.listSelection != .uncategorized
             VStack(alignment: .leading, spacing: 14) {
                 if !totalInBand {
                     let active = d.plans.filter(\.active).count

@@ -83,7 +83,7 @@ extension StreamHeaderCard {
 
     /// Other currencies of the selection, never summed into the band's figure (#569).
     private var otherCurrencies: (values: [(currency: String, cents: Int64)], orders: Bool) {
-        if case .category = model.shownSelection, !model.categoryOtherCurrencies.isEmpty {
+        if case .category = model.listSelection, !model.categoryOtherCurrencies.isEmpty {
             return (model.categoryOtherCurrencies.map { ($0.currency, $0.cents) }, false)
         }
         if model.isOrderSelection { return (model.orderSelectionExtraCurrencies, true) }
@@ -99,7 +99,7 @@ extension StreamHeaderCard {
         let cardIdentity = bandCreditLine == nil ? nil : account
         let credit = belowBandCreditLine
         // Per selection, not the newest fetch of all banks; nil for a group of offline accounts.
-        let sync = account == nil && model.shownSelection != .newBookings ? model.headerSyncText : nil
+        let sync = account == nil && model.listSelection != .newBookings ? model.headerSyncText : nil
         if sync != nil || cardIdentity != nil || credit != nil || !others.values.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 if let sync {
@@ -134,7 +134,7 @@ extension StreamHeaderCard {
             LoanProgressCard(account: account, compact: true)
                 .padding(.horizontal, ViewLayout.sectionInset)
         } else if account == nil {
-            let loans = model.accountIDs(for: model.shownSelection ?? .allAccounts)
+            let loans = model.accountIDs(for: model.listSelection ?? .allAccounts)
                 .compactMap { model.account(for: $0) }
                 .filter { $0.kind == .loan }
             if loans.count > 1 {
@@ -156,7 +156,7 @@ extension StreamHeaderCard {
     /// The header chart with its type switch; the toolbar's „Diagramm“ hides both.
     @ViewBuilder
     var diagram: some View {
-        if !diagramHidden, chartAreaFits, model.hasDiagram, model.showsInvestmentDashboard, let dashboard = model.dashboard {
+        if !diagramHidden, chartAreaFits, model.listHasDiagram, model.showsInvestmentDashboard, let dashboard = model.dashboard {
             InvestmentFlowChart(dashboard: dashboard)
                 .padding(.horizontal, ViewLayout.sectionInset)
         } else if analysisShowsChart {
@@ -173,7 +173,7 @@ extension StreamHeaderCard {
     }
 
     private var analysisShowsChart: Bool {
-        !diagramHidden && chartAreaFits && model.hasDiagram && model.scope != .investments
+        !diagramHidden && chartAreaFits && model.listHasDiagram && model.scope != .investments
     }
 
     /// Figure row at the start of the content: order evidence or the money figures.

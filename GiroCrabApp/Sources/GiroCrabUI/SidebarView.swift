@@ -347,14 +347,17 @@ struct SidebarView: View {
             // a plain row styled like the group headers (not a List section
             // header, whose small caption style can't match them)
             CategoriesHeader()
-            if !model.categoriesCollapsed, let note = model.categorySumNote {
-                Text(note)
-                    .appFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .padding(.leading, DisclosureChevron.iconInset)
-                    .listRowInsets(Self.rowInsets)
-                    .selectionDisabled()
+            // the note depends on the selection: read here, every click re-ran the whole sidebar
+            ObservationScope {
+                if !model.categoriesCollapsed, let note = model.categorySumNote {
+                    Text(note)
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .padding(.leading, DisclosureChevron.iconInset)
+                        .listRowInsets(Self.rowInsets)
+                        .selectionDisabled()
+                }
             }
             if !model.categoriesCollapsed, model.scope != .all {
                 Text("Diese Kategorien gehören zu „\(model.scope.title)“.")

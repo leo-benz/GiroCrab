@@ -14,10 +14,10 @@ extension AppModel {
             items.insert(.categorySums)
         }
         // „Neue Umsätze“ ignores all other filters
-        guard shownSelection != .newBookings else { return items }
+        guard listSelection != .newBookings else { return items }
         if period != .all { items.insert(.period) }
         if tagFilter.isActive { items.insert(.tags) }
-        if shownSelection == .uncategorized { items.insert(.uncategorized) }
+        if listSelection == .uncategorized { items.insert(.uncategorized) }
         if analytics { items.insert(.analytics) }
         let uncheckedShowsStatus = statusFilter == .new && header.isShown(.unchecked)
         if (statusFilter != .all && !uncheckedShowsStatus) || (showsSubcategoryFilter && !includeSubcategories) {

@@ -32,7 +32,7 @@ struct DepotGroupChart: View {
 
     /// The securities depots behind the header chart when the selection is a group of only those; nil otherwise.
     @MainActor static func depotIDs(_ model: AppModel) -> [Int64]? {
-        switch model.shownSelection {
+        switch model.listSelection {
         case .group, .bank, .userGroup: break
         default: return nil
         }

@@ -4,18 +4,18 @@ import GiroCrabCore
 extension AppModel {
     var bookingBandTitle: String {
         if showsOverview, scope != .all { return scope.title }
-        return title
+        return title(of: listSelection)
     }
 
     /// What the band says for the shown selection; nil while there is no figure to show.
     var bookingBandFigure: BandFigure? { bookingBandFigure(showUsedCredit: []) }
 
     func bookingBandFigure(showUsedCredit: Set<Int64>) -> BandFigure? {
-        if shownSelection == .newBookings {
+        if listSelection == .newBookings {
             guard selectionSettled, let page else { return nil }
             return BandFigure(value: "\(page.totalCount)", caption: String(localized: "neue Umsätze"), extra: newBookingsFlowText)
         }
-        if shownSelection == .uncategorized {
+        if listSelection == .uncategorized {
             return BandFigure(value: "\(uncategorizedCount)", caption: String(localized: "ohne Kategorie"))
         }
         if showsInvestmentDashboard {
@@ -25,7 +25,7 @@ extension AppModel {
                               extra: String(localized: "\(active) aktive Sparpläne"))
         }
         if let balance = displayHeaderBalance(showUsedCredit: showUsedCredit) {
-            if case .account(let id) = shownSelection,
+            if case .account(let id) = listSelection,
                let a = account(for: id),
                let used = a.usedCreditForDisplay(enabled: showUsedCredit) {
                 return BandFigure(value: Money.format(used, currency: a.currency), caption: String(localized: "Verbraucht"))
@@ -42,7 +42,7 @@ extension AppModel {
         let chosen = Set(categoryAccountIDs)
         guard !chosen.isEmpty else { return nil }
         let cents: Int64
-        switch shownSelection {
+        switch listSelection {
         case .category(let id):
             // The category sums count splits and neutral bookings. They are independent of
             // text search and always include the subcategories.
