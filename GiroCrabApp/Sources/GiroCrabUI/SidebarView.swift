@@ -209,6 +209,17 @@ struct SidebarView: View {
             .sidebarItem(.wealth)
             .listRowInsets(Self.rowInsets)
             }
+            if model.showsInSidebar(.budget) {
+            HStack(spacing: DisclosureChevron.gap) {
+                SidebarLeadingSlot()
+                SidebarNavigationIcon(systemName: "tray.2")
+                Text("Budget").fontWeight(ViewLayout.navigationWeight).appDefaultFont()
+                Spacer()
+            }
+            .sidebarOptionsMenu(model)
+            .sidebarItem(.budget)
+            .listRowInsets(Self.rowInsets)
+            }
             if !model.allAccounts.isEmpty {
                 AccountsSectionHeader(open: !accountsCollapsed) {
                     let recursive = SidebarInput.isOptionPressed

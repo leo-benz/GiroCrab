@@ -466,7 +466,7 @@ extension AppModel {
     static func offersAccountFilter(_ selection: SidebarItem?) -> Bool {
         switch selection {
         case .category, .uncategorized, .allAccounts, .group, .bank, .userGroup, .accounts, .newBookings: true
-        case .account, .documents, .planned, .directDebits, .subscriptions, .wealth, .none: false
+        case .account, .documents, .planned, .directDebits, .subscriptions, .wealth, .budget, .none: false
         }
     }
 
@@ -880,7 +880,7 @@ extension AppModel {
             uncategorized = true
             (accountIDs, excludeArchivedAccounts) = shownAccountScope(chosen)
         case .allAccounts: (accountIDs, excludeArchivedAccounts) = shownAccountScope(chosen)
-        case .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth, .none: break
+        case .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth, .budget, .none: break
         }
         // Everything new, whatever the other list filters say; only the account and amount filters narrow it.
         if sidebarSelection == .newBookings {
@@ -1112,7 +1112,7 @@ extension AppModel {
     /// The balance chart has its own accounts and currency, `historyCurrency`.
     var balanceCurrency: String {
         switch sidebarSelection {
-        case .documents, .planned, .directDebits, .subscriptions, .wealth, .none: return "EUR"
+        case .documents, .planned, .directDebits, .subscriptions, .wealth, .budget, .none: return "EUR"
         default: return sumCurrency(forAccounts: currentFilter.accountIds)
         }
     }
@@ -1887,6 +1887,7 @@ extension AppModel {
         case .directDebits: return String(localized: "Lastschriften")
         case .subscriptions: return String(localized: "Abos & Verträge")
         case .wealth: return String(localized: "Vermögen")
+        case .budget: return String(localized: "Budget")
         }
     }
 
@@ -2016,7 +2017,7 @@ extension AppModel {
         case .allAccounts, .none: return (String(localized: "Verfügbar (Giro, Tagesgeld, Karten)"), liquidBalance)
         // The category total covers all accounts: no figure while accounts are filtered (#406).
         case .category(let id): return categoryAccountIDs.isEmpty ? categories.first { $0.id == id }.map { (String(localized: "Summe im Zeitraum"), $0.totalCents) } : nil
-        case .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth: return nil
+        case .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth, .budget: return nil
         }
     }
 

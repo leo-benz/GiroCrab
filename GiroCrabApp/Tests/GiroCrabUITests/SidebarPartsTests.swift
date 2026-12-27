@@ -97,7 +97,7 @@ final class SidebarPartsTests: XCTestCase {
         XCTAssertEqual(model.sidebarSelection, selection)
     }
 
-    /// Without „Neue Umsätze“ and „Vermögen“ the „Konten“ heading is the first row and keeps no gap above it.
+    /// Without „Neue Umsätze“, „Vermögen“ and „Budget“ the „Konten“ heading is the first row and keeps no gap above it.
     func testNoGapAboveTheAccountsWithoutTheTopRows() throws {
         let model = makeModel()
         let host = NSHostingView(rootView: SidebarView().environment(model))
@@ -109,12 +109,13 @@ final class SidebarPartsTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let table = try XCTUnwrap(host.firstTable)
-        let rows = table.numberOfRows, top = table.rect(ofRow: 0).minY, heading = table.rect(ofRow: 2).height
+        let rows = table.numberOfRows, top = table.rect(ofRow: 0).minY, heading = table.rect(ofRow: 3).height
         model.setShownInSidebar(.newBookings, false)
         model.setShownInSidebar(.wealth, false)
+        model.setShownInSidebar(.budget, false)
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(table.numberOfRows, rows - 2)
+        XCTAssertEqual(table.numberOfRows, rows - 3)
         XCTAssertEqual(table.rect(ofRow: 0).minY, top)
         XCTAssertLessThan(table.rect(ofRow: 0).height, heading)
     }

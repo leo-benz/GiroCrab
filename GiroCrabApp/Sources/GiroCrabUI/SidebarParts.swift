@@ -5,6 +5,7 @@ enum SidebarPart: String, CaseIterable, Identifiable {
     // in the order of the sidebar
     case newBookings
     case wealth
+    case budget
     /// The buttons beside the „Konten“ heading and the search field below it.
     case accountTools
     case payments
@@ -26,6 +27,7 @@ enum SidebarPart: String, CaseIterable, Identifiable {
         switch self {
         case .newBookings: "Neue Umsätze"
         case .wealth: "Vermögen"
+        case .budget: "Budget"
         case .accountTools: "Knöpfe und Suche bei „Konten“"
         case .payments: "Zahlungen"
         case .documents: "Dokumente"
@@ -110,6 +112,7 @@ extension SidebarPart {
         switch self {
         case .newBookings: [.newBookings]
         case .wealth: [.wealth]
+        case .budget: [.budget]
         case .payments: [.planned, .directDebits, .subscriptions]
         case .documents: [.documents]
         case .accountTools, .categories: []
@@ -163,6 +166,7 @@ struct SidebarOptionsButton: View {
         switch page {
         case .newBookings: "Neue Umsätze"
         case .wealth: "Vermögen"
+        case .budget: "Budget"
         case .planned: "Geplant"
         case .directDebits: "Lastschriften"
         case .subscriptions: "Abos & Verträge"

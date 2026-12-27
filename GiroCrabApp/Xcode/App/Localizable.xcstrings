@@ -5764,6 +5764,17 @@
         }
       }
     },
+    "Alle verteilten Beträge gehen verloren. Buchungen und Kategorien bleiben unverändert." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All assigned amounts will be lost. Bookings and categories stay unchanged."
+          }
+        }
+      }
+    },
     "Alle von %@ abwählen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8023,6 +8034,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Executed, but not saved"
+          }
+        }
+      }
+    },
+    "Ausgegeben" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spent"
           }
         }
       }
@@ -11620,6 +11642,17 @@
         }
       }
     },
+    "Buchungen anzeigen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Bookings"
+          }
+        }
+      }
+    },
     "Buchungen der Kategorie anzeigen – Kontextmenü für Budget-Aktionen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11627,6 +11660,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show Bookings for This Category – Context Menu for Budget Actions"
+          }
+        }
+      }
+    },
+    "Buchungen der Kategorie in diesem Monat anzeigen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the category's bookings in this month"
           }
         }
       }
@@ -11682,6 +11726,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show bookings in account"
+          }
+        }
+      }
+    },
+    "Buchungen in diesen Kategorien und ihren Unterkategorien sind Geld zum Verteilen. Alle anderen Kategorien erhalten ein Budget." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookings in these categories and their subcategories are money to assign. All other categories get a budget."
           }
         }
       }
@@ -11818,6 +11873,17 @@
         }
       }
     },
+    "Budget" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget"
+          }
+        }
+      }
+    },
     "Budget bearbeiten …" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11825,6 +11891,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit Budget …"
+          }
+        }
+      }
+    },
+    "Budget einrichten …" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set Up Budget …"
           }
         }
       }
@@ -11840,6 +11917,17 @@
         }
       }
     },
+    "Budget für %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget for %@"
+          }
+        }
+      }
+    },
     "Budget hinzufügen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11847,6 +11935,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add budget"
+          }
+        }
+      }
+    },
+    "Budget löschen …" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Budget …"
+          }
+        }
+      }
+    },
+    "Budget löschen?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete budget?"
+          }
+        }
+      }
+    },
+    "Budget-Einstellungen …" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget Settings …"
+          }
+        }
+      }
+    },
+    "Budgetiert" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budgeted"
           }
         }
       }
@@ -12459,6 +12591,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GiroCrab’s FinTS product is built in. You register your own API applications (for example for comdirect or PayPal) yourself; the values are only kept in your encrypted vault."
+          }
+        }
+      }
+    },
+    "Das Geld auf den gewählten Konten zu Beginn des ersten Monats." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The money in the chosen accounts at the beginning of the first month."
           }
         }
       }
@@ -16204,6 +16347,17 @@
         }
       }
     },
+    "Direkt in dieser Kategorie" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Directly in this category"
+          }
+        }
+      }
+    },
     "Direkt-Login (Web-Session)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17852,6 +18006,17 @@
         }
       }
     },
+    "Einnahmekategorie hinzufügen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Income Category"
+          }
+        }
+      }
+    },
     "Einnahmen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17909,6 +18074,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Income minus consumer spending and investments in the period"
+          }
+        }
+      }
+    },
+    "Einnahmen für den nächsten Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Income for the next month"
           }
         }
       }
@@ -18939,6 +19115,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "First price"
+          }
+        }
+      }
+    },
+    "Erster Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First month"
           }
         }
       }
@@ -23809,6 +23996,28 @@
         }
       }
     },
+    "Im nächsten Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the next month"
+          }
+        }
+      }
+    },
+    "Im selben Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the same month"
+          }
+        }
+      }
+    },
     "Immer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27933,6 +28142,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Balance After"
+          }
+        }
+      }
+    },
+    "Kontostand zum Monatsbeginn übernehmen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use account balance at the start of the month"
           }
         }
       }
@@ -32779,6 +32999,17 @@
         }
       }
     },
+    "Noch kein Budget" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Budget Yet"
+          }
+        }
+      }
+    },
     "Noch kein Verlauf für diese Position" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33110,6 +33341,28 @@
         }
       }
     },
+    "Noch zu verteilen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left to assign"
+          }
+        }
+      }
+    },
+    "Noch zu verteilen · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left to assign · %@"
+          }
+        }
+      }
+    },
     "Nominal" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33315,6 +33568,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show only bookings of selected accounts"
+          }
+        }
+      }
+    },
+    "Nur Buchungen dieser Konten zählen, nur in Euro. Vorgemerkte Buchungen zählen, sobald sie den Kontostand verändern." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only bookings of these accounts count, in euros only. Pending bookings count once they change the account balance."
           }
         }
       }
@@ -33768,6 +34032,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next bank login …"
+          }
+        }
+      }
+    },
+    "Nächster Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Month"
           }
         }
       }
@@ -38869,6 +39144,17 @@
         }
       }
     },
+    "Start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        }
+      }
+    },
     "Starten Sie die Freigabe bei der Bank. Im eingeschränkten Modus sieht Ihre Enable-Banking-Anwendung nur verknüpfte Konten – falls diese Konten noch nicht verknüpft sind, holen Sie das auf enablebanking.com nach." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38898,6 +39184,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Starts the same fetch as an individual update. PIN entry and any required browser fallback follow the normal FNZ flow."
+          }
+        }
+      }
+    },
+    "Startguthaben" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting balance"
           }
         }
       }
@@ -42322,6 +42619,17 @@
         }
       }
     },
+    "Verfügbar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available"
+          }
+        }
+      }
+    },
     "Verfügbar %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42373,6 +42681,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Available card credit"
+          }
+        }
+      }
+    },
+    "Verfügbares Geld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available money"
           }
         }
       }
@@ -42849,6 +43168,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Understands phrases like “groceries last month over €50”. Runs entirely on this device; only the search text, today’s date and category names are sent to the model."
+          }
+        }
+      }
+    },
+    "Verteilen Sie das Geld auf Ihren Konten auf Kategorien. Was am Monatsende übrig ist, steht im nächsten Monat weiter bereit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign the money in your accounts to categories. What is left at the end of the month stays available in the next one."
           }
         }
       }
@@ -43476,6 +43806,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Previous Transaction"
+          }
+        }
+      }
+    },
+    "Vorheriger Monat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Month"
           }
         }
       }
@@ -45784,6 +46125,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Neither an open nor a posted transaction was found for these pending transactions:"
+          }
+        }
+      }
+    },
+    "Zu viel verteilt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned too much"
+          }
+        }
+      }
+    },
+    "Zu viel verteilt · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned too much · %@"
           }
         }
       }
@@ -48599,6 +48962,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transfer Templates Skipped"
+          }
+        }
+      }
+    },
+    "Überziehung bleibt in dieser Kategorie" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overspending stays in this category"
+          }
+        }
+      }
+    },
+    "Überziehung in der Kategorie behalten" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Overspending in the Category"
+          }
+        }
+      }
+    },
+    "Überzogen im %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overspent in %@"
           }
         }
       }
