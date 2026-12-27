@@ -310,6 +310,9 @@ extension AppModel {
     /// days) and appends further pages while the user scrolls. A click on an
     /// older day in the balance chart raises the limit until that day is loaded.
     static let defaultListLimit: UInt32 = 300
+    /// Bookings fetched at once while scrolling. Adding a page holds the main thread for about 40 ms whatever
+    /// its size, so a few large ones drop fewer frames than many small ones.
+    static let scrollPageSize: UInt32 = 1000
 
     /// Every full reload calls this first: a page still on its way belongs to the old list.
     func dropPendingPage() {
@@ -352,11 +355,11 @@ extension AppModel {
         appendBookings(limit: appendPageSize)
     }
 
-    /// A row of the stream was built (scrolled into view): within a third of a page of the end
-    /// of the loaded rows, the next page starts, so scrolling on does not stop at the page
+    /// A row of the stream was built (scrolled into view): close to the end (150 rows, at most a third
+    /// of a page) of the loaded rows, the next page starts, so scrolling on does not stop at the page
     /// boundary (#2372). `ordinal`: the row's position in the stream.
     func bookingRowAppeared(_ ordinal: Int) {
-        guard ordinal >= bookings.count - Int(appendPageSize / 3) else { return }
+        guard ordinal >= bookings.count - min(150, Int(appendPageSize / 3)) else { return }
         loadMoreBookings()
     }
 

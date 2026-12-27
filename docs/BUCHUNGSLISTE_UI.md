@@ -96,6 +96,10 @@ des Betrags („Saldo nach dieser Buchung: …“). Die Dichte Kompakt hat keine
 deshalb auch nach dem Aufklappen neben dem Betrag. Bei schmaler Buchungsspalte liest man den Zwischensaldo im Tooltip des Betrags.
 Die Kompaktzeile bekommt dafür keine zusätzliche Zeile. iOS hat keine Tooltips und zeigt den Saldo in allen Dichten unter dem Betrag.
 
+## Schnelles Scrollen (macOS)
+
+In „Standard“ erscheinen Zeilen, die beim Scrollen neu ins Bild kommen, zuerst als leichte Vorschau (`LedgerRowPreview`, eine Zeichenfläche ohne Menüs, Tooltips und Drag & Drop). Sobald die Liste langsamer wird, ersetzt `ScrollingRowBuilder` sie nach und nach durch volle Zeilen. Alle zweizeiligen Zeilen sind gleich hoch (`BookingLedgerColumns.contentHeight`), damit dabei nichts springt. Was die Zeile Neues zeigt, gehört auch in die Vorschau. Im Datenschutz-Modus und bei „Problem melden“ gibt es keine Vorschau.
+
 ## Problem melden (Redaktion)
 
 | Element | Modifier |

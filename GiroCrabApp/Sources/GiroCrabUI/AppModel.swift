@@ -1282,7 +1282,7 @@ public final class AppModel {
     /// How many bookings a full reload fetches: one page, or as many as are loaded.
     var listLimit: UInt32 = AppModel.defaultListLimit
     /// Size of the pages appended while scrolling (tests use small pages).
-    var appendPageSize: UInt32 = AppModel.defaultListLimit
+    var appendPageSize: UInt32 = AppModel.scrollPageSize
     /// The next page is being fetched in the background.
     var isLoadingMoreBookings = false
     /// ⌘A is loading the rest of the list before it selects everything (#1696).
