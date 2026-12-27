@@ -449,6 +449,8 @@ impl Vault {
             enabled: true,
             ..rule
         };
+        // Same check as `save_rule`: the editor must not offer a pattern that can't be saved.
+        let rule = crate::rules::CompiledRule::compile_supported(rule)?.rule;
         let set = Self::resolved_set(&db, vec![rule], RuleScope::new(false, None))?;
         let mut stmt = db.prepare(&format!(
             "SELECT {} FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -771,10 +773,13 @@ mod expression_rule_tests {
             )
             .unwrap();
         assert_eq!(hits, 1, "only the REWE debit");
-        let err = v.save_rule(Rule {
+        let unsupported = Rule {
             pattern: "reference:X".into(),
             ..rule
-        });
+        };
+        let preview = v.preview_rule(unsupported.clone(), 10);
+        assert!(preview.is_err(), "the preview says so before saving");
+        let err = v.save_rule(unsupported);
         assert!(err.is_err(), "unsupported field can't be saved");
         let _ = std::fs::remove_file(p);
     }
