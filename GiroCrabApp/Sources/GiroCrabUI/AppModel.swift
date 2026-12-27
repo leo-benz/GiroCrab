@@ -283,11 +283,7 @@ public final class AppModel {
                     #endif
                 }
                 // the recurring data and salary cycle follow the selection (all accounts here)
-                refreshSalaryCycle()
-                refreshRecurring()
-                // The sidebar sums drop the account filter of a category view (#406) and take the period,
-                // pay cycle or refresh a cancelled load would have brought (#1413).
-                if categoriesAwaitRefresh || categoriesRequest != categorySumsRequest { reloadCategories() }
+                if selectionLoadsInBackground { startFiguresLoad() } else { reloadFiguresNow() }
                 return
             }
             reloadSelection(periodChanged: false)
@@ -1230,6 +1226,8 @@ public final class AppModel {
     var searchTask: Task<Void, Never>?
     var scopeLoadTask: Task<Void, Never>?
     @ObservationIgnored var selectionLoadTask: Task<Void, Never>?
+    /// Figures of a column without a booking list, loading in the background (`startFiguresLoad`).
+    @ObservationIgnored var figuresLoadTask: Task<Void, Never>?
     /// A selection load has run longer than `selectionPlaceholderDelay`: list and chart are
     /// empty and show the loading placeholder until it publishes.
     var isLoadingSelection = false
@@ -2577,6 +2575,7 @@ public final class AppModel {
         categoryRefreshTask?.cancel()
         dashboardTask?.cancel()
         endSelectionLoad()
+        endFiguresLoad()
         dropPendingPage()
         // a ⌘A or a jump waiting at lock time must not run on the first list after unlocking (#1696)
         selectAllAfterReload = false

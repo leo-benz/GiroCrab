@@ -421,10 +421,7 @@ private struct DocumentImportButtons<ImportButton: View>: View {
         let ids = Set(accounts.filter { $0.connector == .finTsGeneric }.compactMap(\.connectionId))
         let fetch = fetchButton.fixedSize()
             .disabled(model.syncingConnectionID != nil || model.advanziaWorkflow != nil)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { importButton; fetch }
-            VStack(alignment: .leading, spacing: 8) { importButton; fetch }
-        }
+        RowOrColumn(spacing: 8, lineSpacing: 8) { importButton; fetch }
         .task(id: ids) {
             let result = await model.statementRoutes(for: ids)
             guard !Task.isCancelled else { return }
@@ -1036,16 +1033,10 @@ struct DocumentsView: View {
                 }
             }
             filterRow(nil, column: labels) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
-                        unseenToggle
-                        unlinkedToggle
-                    }
-                    // stacked: a long title wraps instead of running out of the column
-                    VStack(alignment: .leading, spacing: 6) {
-                        Toggle("Nur ungelesene", isOn: $unseenOnly).documentFilterToggle(wraps: true)
-                        Toggle("Nur ohne zugeordneten Umsatz", isOn: $unlinkedOnly).documentFilterToggle(wraps: true)
-                    }
+                // stacked: a long title wraps instead of running out of the column
+                RowOrColumn(spacing: 16, lineSpacing: 6) {
+                    Toggle("Nur ungelesene", isOn: $unseenOnly).documentFilterToggle(wraps: true)
+                    Toggle("Nur ohne zugeordneten Umsatz", isOn: $unlinkedOnly).documentFilterToggle(wraps: true)
                 }
             }
         }

@@ -310,6 +310,10 @@ extension AppModel {
     /// drop that load and bring everything it would have delivered up to date
     /// now, so its older result can never overwrite fresher data.
     func settlePendingSelectionLoad() {
+        if figuresLoadTask != nil {
+            endFiguresLoad()
+            reloadFiguresNow()
+        }
         guard selectionLoadTask != nil else { return }
         endSelectionLoad()
         showSelection()
@@ -319,6 +323,70 @@ extension AppModel {
         reloadCategories()
         reloadBookings()
         reloadHistory()
+    }
+
+    /// What a column without a booking list (Geplant, Vermögen, Belege …) needs of a selection change:
+    /// pay cycle, recurring data and, when they count something else now, the sidebar sums.
+    func reloadFiguresNow() {
+        refreshSalaryCycle()
+        refreshRecurring()
+        // The sidebar sums drop the account filter of a category view (#406) and take the period,
+        // pay cycle or refresh a cancelled load would have brought (#1413).
+        if categoriesAwaitRefresh || categoriesRequest != categorySumsRequest { reloadCategories() }
+    }
+
+    /// `reloadFiguresNow` off the main thread, for a click: the two scans over all bookings alone
+    /// held the main thread for 100 ms and more before the new column could appear. A synchronous
+    /// reload meanwhile settles it (`settlePendingSelectionLoad`), a selection load replaces it.
+    func startFiguresLoad() {
+        endFiguresLoad()
+        guard let vault else { return }
+        let ids = selectionAccountIDs
+        let month = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date())
+        figuresLoadTask = Task { [weak self] in
+            do {
+                let loaded = try await Self.offMain {
+                    let cycle = try vault.salaryCycle(accountIds: ids)
+                    try Task.checkCancellation()
+                    return (cycle: cycle, recurring: try vault.recurringSnapshot(
+                        accountIds: ids, year: Int32(month.year ?? 2026), month: UInt32(month.month ?? 1)))
+                }
+                guard !Task.isCancelled, let self, self.vault === vault else { return }
+                // The pay cycle first: `.sinceSalary` derives the period of the sums from it.
+                if self.salaryCycle != loaded.cycle { self.salaryCycle = loaded.cycle }
+                if self.recurring != loaded.recurring.series { self.recurring = loaded.recurring.series }
+                self.recurringHidden = loaded.recurring.ignored
+                self.recurringMonth = loaded.recurring.month
+                self.loadSubscriptionData()
+                let request = self.categorySumsRequest
+                if self.categoriesAwaitRefresh || self.categoriesRequest != request {
+                    let badgeQuery = self.uncategorizedCountFilter(request)
+                    let pillQuery = self.uncategorizedPillFilter
+                    let sums = try await Self.offMain {
+                        let categories = try vault.categorySums(request)
+                        try Task.checkCancellation()
+                        return (categories: categories, badge: Int(try vault.countTransactions(filter: badgeQuery)),
+                                pill: try Self.countUncategorizedPill(vault, pillQuery))
+                    }
+                    guard !Task.isCancelled, self.vault === vault else { return }
+                    self.categories = sums.categories
+                    self.categoryTree = Self.buildTree(sums.categories)
+                    self.loadScopeCategories()
+                    self.uncategorizedFilteredCount = sums.badge
+                    self.uncategorizedPillCounted = sums.pill
+                }
+                self.figuresLoadTask = nil
+            } catch {
+                guard !Task.isCancelled, let self, self.vault === vault else { return }
+                self.figuresLoadTask = nil
+                self.errorMessage = describe(error)
+            }
+        }
+    }
+
+    func endFiguresLoad() {
+        figuresLoadTask?.cancel()
+        figuresLoadTask = nil
     }
 
     /// Stops a running selection load and its placeholder timer (no data is touched).
@@ -379,6 +447,8 @@ extension AppModel {
         selectionPlaceholderTask?.cancel()
         selectionPlaceholderTask = nil
         selectionLoadTask?.cancel()
+        // it brings the same figures, and the sums whatever they were loaded for
+        endFiguresLoad()
         scopeLoadTask?.cancel()
         dropPendingPage()
         guard let vault else { return }

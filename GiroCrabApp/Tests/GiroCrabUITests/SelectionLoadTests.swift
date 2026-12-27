@@ -494,7 +494,7 @@ final class SelectionLoadTests: XCTestCase {
 
     /// The account filter of a category view narrows the sidebar sums only there: on Geplant,
     /// which loads no bookings, the sums still drop it (#406).
-    func testNonBookingColumnDropsCategoryAccountFilterFromSums() throws {
+    func testNonBookingColumnDropsCategoryAccountFilterFromSums() async throws {
         let category = try XCTUnwrap(model.categories.first)
         let account = try XCTUnwrap(model.allAccounts.first { $0.kind == .checking })
         model.sidebarSelection = .category(category.id)
@@ -504,6 +504,7 @@ final class SelectionLoadTests: XCTestCase {
 
         model.interactiveSidebarSelection = .planned
         XCTAssertNil(model.categorySumNote)
+        await model.figuresLoadTask?.value
         let shown = model.categories.map(\.totalCents)
         XCTAssertNotEqual(shown, filtered, "the demo vault has bookings outside the filtered account")
         model.reloadCategories()
@@ -512,17 +513,17 @@ final class SelectionLoadTests: XCTestCase {
 
     /// Category view with an account filter → account (still loading) → Geplant: the cancelled
     /// account load would have dropped the filter from the sums, so Geplant does it.
-    func testNonBookingColumnDropsFilterOfCategoryStillShown() throws {
-        try assertGeplantDropsFilterAfterAccountClick(placeholderDelay: .seconds(30))
+    func testNonBookingColumnDropsFilterOfCategoryStillShown() async throws {
+        try await assertGeplantDropsFilterAfterAccountClick(placeholderDelay: .seconds(30))
     }
 
     /// The same once the placeholder is up: the column already shows the account, the sums
     /// are still the category's.
-    func testNonBookingColumnDropsFilterBehindThePlaceholder() throws {
-        try assertGeplantDropsFilterAfterAccountClick(placeholderDelay: .zero)
+    func testNonBookingColumnDropsFilterBehindThePlaceholder() async throws {
+        try await assertGeplantDropsFilterAfterAccountClick(placeholderDelay: .zero)
     }
 
-    private func assertGeplantDropsFilterAfterAccountClick(placeholderDelay: Duration) throws {
+    private func assertGeplantDropsFilterAfterAccountClick(placeholderDelay: Duration) async throws {
         model.selectionPlaceholderDelay = placeholderDelay
         let account = try XCTUnwrap(model.allAccounts.first { $0.kind == .checking })
         // a category the account filter narrows: its own row is the only one that counts by it (#1469)
@@ -541,6 +542,7 @@ final class SelectionLoadTests: XCTestCase {
         model.interactiveSidebarSelection = .account(account.id)
         XCTAssertNotNil(model.selectionLoadTask)
         model.interactiveSidebarSelection = .planned
+        await model.figuresLoadTask?.value
         let shown = model.categories.map(\.totalCents)
         XCTAssertNotEqual(shown, filtered)
         model.reloadCategories()
@@ -618,6 +620,59 @@ final class SelectionLoadTests: XCTestCase {
         XCTAssertEqual(model.recurring.map(\.lastBookingId), allSeries)
         XCTAssertEqual(model.salaryCycle?.lastDate, allCycle)
         XCTAssertEqual(model.recurringMonth?.openExpenseCents, allOpen)
+    }
+
+    /// A click on Geplant, Vermögen … returns before the scans over all bookings; they bring the same figures.
+    func testClickIntoNonBookingColumnLoadsFiguresInBackground() async throws {
+        let account = try XCTUnwrap(model.allAccounts.first { $0.kind == .creditCard })
+        let all = (model.recurring.map(\.lastBookingId), model.salaryCycle, model.recurringMonth?.openExpenseCents)
+        model.sidebarSelection = .account(account.id)
+        let own = model.recurring.map(\.lastBookingId)
+        XCTAssertNotEqual(own, all.0)
+
+        model.interactiveSidebarSelection = .planned
+        XCTAssertEqual(model.shownSelection, .planned, "the column follows the click at once")
+        XCTAssertEqual(model.recurring.map(\.lastBookingId), own, "nothing was read on the main thread")
+        await model.figuresLoadTask?.value
+        XCTAssertNil(model.figuresLoadTask)
+        XCTAssertEqual(model.recurring.map(\.lastBookingId), all.0)
+        XCTAssertEqual(model.salaryCycle, all.1)
+        XCTAssertEqual(model.shownSalaryCycle, all.1)
+        XCTAssertEqual(model.recurringMonth?.openExpenseCents, all.2)
+        XCTAssertEqual(model.categoriesRequest, model.categorySumsRequest)
+    }
+
+    /// An edit reloads synchronously while the figures still load: everything is current on return,
+    /// and the older background result does not come in later.
+    func testSynchronousReloadSettlesPendingFigures() async throws {
+        let account = try XCTUnwrap(model.allAccounts.first { $0.kind == .checking })
+        let allSeries = model.recurring.map(\.lastBookingId), allCycle = model.salaryCycle
+        model.sidebarSelection = .account(account.id)
+        model.interactiveSidebarSelection = .wealth
+        let pending = try XCTUnwrap(model.figuresLoadTask)
+
+        model.refreshRecurring()
+        XCTAssertNil(model.figuresLoadTask)
+        XCTAssertEqual(model.recurring.map(\.lastBookingId), allSeries)
+        XCTAssertEqual(model.salaryCycle, allCycle, "also what this reload did not ask for")
+        model.recurring = []
+        await pending.value
+        XCTAssertTrue(model.recurring.isEmpty)
+    }
+
+    /// The next click replaces a load that is still running.
+    func testBookingListReplacesPendingFigures() async throws {
+        let account = try XCTUnwrap(model.allAccounts.first { $0.kind == .checking })
+        model.sidebarSelection = .account(account.id)
+        let own = model.recurring.map(\.lastBookingId)
+        model.sidebarSelection = .allAccounts
+        model.interactiveSidebarSelection = .documents
+        let pending = try XCTUnwrap(model.figuresLoadTask)
+        model.interactiveSidebarSelection = .account(account.id)
+        XCTAssertNil(model.figuresLoadTask)
+        await model.selectionLoadTask?.value
+        await pending.value
+        XCTAssertEqual(model.recurring.map(\.lastBookingId), own)
     }
 
     /// #2710: after a write through `runCore` the inspector shows the booking as the core has it,
