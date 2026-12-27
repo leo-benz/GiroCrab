@@ -316,7 +316,12 @@ fn candidates(
     let only = only.map(serde_json::to_string).transpose()?;
     let mut st = conn.prepare(&sql)?;
     let rows = st.query_map(rusqlite::params_from_iter(only), |r| {
-        Ok((RuleRow::read(r)?, r.get::<_, Option<i64>>(12)?, r.get(13)?))
+        let next = RuleRow::NEXT_COLUMN;
+        Ok((
+            RuleRow::read(r)?,
+            r.get::<_, Option<i64>>(next)?,
+            r.get(next + 1)?,
+        ))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

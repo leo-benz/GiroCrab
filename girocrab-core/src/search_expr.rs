@@ -23,6 +23,10 @@ pub struct ExprInput<'a> {
     pub local_account: &'a str,
     pub comment: &'a str,
     pub currency: &'a str,
+    /// SEPA mandate reference of a direct debit; "" = unknown.
+    pub mandate: &'a str,
+    /// SEPA creditor id of a direct debit; "" = unknown.
+    pub creditor_id: &'a str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,6 +38,8 @@ enum Field {
     LocalAccount,
     Comment,
     Currency,
+    Mandate,
+    CreditorId,
     /// Known to MoneyMoney, not stored by GiroCrab: never matches.
     Unsupported(&'static str),
 }
@@ -49,8 +55,8 @@ impl Field {
             "comment" => Field::Comment,
             "currency" => Field::Currency,
             "reference" => Field::Unsupported("reference"),
-            "mandate" => Field::Unsupported("mandate"),
-            "creditor_id" => Field::Unsupported("creditor_id"),
+            "mandate" => Field::Mandate,
+            "creditor_id" => Field::CreditorId,
             _ => return None,
         })
     }
@@ -64,6 +70,8 @@ impl Field {
             Field::LocalAccount => t.local_account,
             Field::Comment => t.comment,
             Field::Currency => t.currency,
+            Field::Mandate => t.mandate,
+            Field::CreditorId => t.creditor_id,
             Field::Unsupported(_) => "",
         }
     }
@@ -78,6 +86,8 @@ impl Field {
             Field::LocalAccount => 4,
             Field::Comment => 5,
             Field::Currency => 6,
+            Field::Mandate => 7,
+            Field::CreditorId => 8,
             Field::Unsupported(_) => return None,
         })
     }
@@ -243,7 +253,7 @@ impl SearchExpr {
 /// every term of every rule evaluated against it shares that work.
 pub struct Prepared<'a> {
     input: ExprInput<'a>,
-    words: [OnceCell<Vec<String>>; 7],
+    words: [OnceCell<Vec<String>>; 9],
 }
 
 impl<'a> Prepared<'a> {
@@ -617,6 +627,8 @@ mod tests {
             local_account: "",
             comment: "",
             currency: "EUR",
+            mandate: "",
+            creditor_id: "",
         }
     }
 
@@ -744,16 +756,33 @@ mod tests {
     }
 
     #[test]
+    fn mandate_and_creditor_id() {
+        let mut t = inp("Versicherung", "Beitrag", -1);
+        t.mandate = "MND-4711 B";
+        t.creditor_id = "DE98ZZZ09999999999";
+        assert!(m("mandate:mnd-4711", &t));
+        assert!(m("mandate:\"MND-4711 B\"", &t));
+        assert!(m("mandate:MND-* AND amount<0", &t));
+        assert!(m("mandate:/^MND-47/", &t));
+        assert!(!m("mandate:4711", &t), "whole words, as in other fields");
+        assert!(m("creditor_id:DE98ZZZ09999999999", &t));
+        assert!(!m("creditor_id:MND-4711", &t));
+        assert!(!m("MND-4711", &t), "only with the field prefix");
+        assert!(!m("mandate:*", &inp("X", "X", -1)), "no mandate known");
+        assert!(SearchExpr::parse_supported("mandate:X OR creditor_id:Y").is_ok());
+    }
+
+    #[test]
     fn unsupported_fields_parse_but_never_match() {
-        let src = "mandate:X OR reference:ABC";
+        let src = "name:X OR reference:ABC";
         assert!(
             !SearchExpr::parse(src)
                 .unwrap()
-                .matches(&inp("ABC", "X", -1))
+                .matches(&inp("ABC", "ABC", -1))
         );
         assert!(matches!(
             SearchExpr::parse_supported(src),
-            Err(SearchExprError::UnsupportedField("mandate"))
+            Err(SearchExprError::UnsupportedField("reference"))
         ));
         assert!(SearchExpr::parse_supported("name:ABC").is_ok());
     }

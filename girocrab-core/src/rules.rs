@@ -28,6 +28,9 @@ pub struct RuleInput<'a> {
     pub currency: &'a str,
     /// IBAN of the booking's own account.
     pub account_iban: &'a str,
+    /// SEPA mandate reference and creditor id of a direct debit; "" = unknown.
+    pub mandate_id: &'a str,
+    pub creditor_id: &'a str,
 }
 
 /// The booking fields a rule or search expression reads, plus the current
@@ -45,13 +48,17 @@ pub(crate) struct RuleRow {
     pub(crate) account_iban: String,
     pub(crate) category_id: Option<i64>,
     pub(crate) rule_id: Option<i64>,
+    pub(crate) mandate_id: String,
+    pub(crate) creditor_id: String,
 }
 
 impl RuleRow {
     /// SELECT list over `transactions t` and `accounts a`, in `read` order.
     pub(crate) const COLUMNS: &str = "t.id, t.account_id, t.amount_cents, t.counterparty,
         t.counterparty_iban, t.purpose, t.booking_text, t.note, t.currency, IFNULL(a.iban, ''),
-        t.category_id, t.rule_id";
+        t.category_id, t.rule_id, t.mandate_id, t.creditor_id";
+    /// Index of the first column a query adds after `COLUMNS`.
+    pub(crate) const NEXT_COLUMN: usize = 14;
 
     pub(crate) fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         let input = Self::borrowed_input(r)?;
@@ -68,6 +75,8 @@ impl RuleRow {
             account_iban: input.account_iban.into(),
             category_id: r.get(10)?,
             rule_id: r.get(11)?,
+            mandate_id: input.mandate_id.into(),
+            creditor_id: input.creditor_id.into(),
         })
     }
 
@@ -86,6 +95,8 @@ impl RuleRow {
             note: text(7)?,
             currency: text(8)?,
             account_iban: text(9)?,
+            mandate_id: text(12)?,
+            creditor_id: text(13)?,
         })
     }
 
@@ -101,6 +112,8 @@ impl RuleRow {
             note: &self.note,
             currency: &self.currency,
             account_iban: &self.account_iban,
+            mandate_id: &self.mandate_id,
+            creditor_id: &self.creditor_id,
         }
     }
 
@@ -269,6 +282,8 @@ fn expr_input<'a>(t: &RuleInput<'a>) -> ExprInput<'a> {
         local_account: t.account_iban,
         comment: t.note,
         currency: t.currency,
+        mandate: t.mandate_id,
+        creditor_id: t.creditor_id,
     }
 }
 
@@ -477,6 +492,8 @@ mod tests {
             note: "",
             currency: "EUR",
             account_iban: "",
+            mandate_id: "",
+            creditor_id: "",
         }
     }
 

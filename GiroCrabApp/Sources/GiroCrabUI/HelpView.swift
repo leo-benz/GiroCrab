@@ -175,6 +175,8 @@ enum HelpCatalog {
                 - `name:REWE` – Name des Gegenübers
                 - `purpose:"Bahn AG"` – Verwendungszweck
                 - `remote_account:DE89…` – IBAN/Konto des Gegenübers
+                - `mandate:MND-4711` – Mandatsreferenz einer Lastschrift, sofern die Bank sie liefert
+                - `creditor_id:DE98ZZZ…` – Gläubiger-ID einer Lastschrift, sofern die Bank sie liefert
                 - `amount>100` oder `amount<0` – Betragsvergleich (auch `>=`, `<=`, `=`, `!=`)
                 - Verknüpfen mit `AND`, `OR`, `NOT` und Klammern; `*` und `?` als Platzhalter, `/Regex/` für reguläre Ausdrücke
 
@@ -207,6 +209,8 @@ enum HelpCatalog {
                 - `name:REWE` – counterparty name
                 - `purpose:"Bahn AG"` – payment reference
                 - `remote_account:DE89…` – counterparty IBAN/account
+                - `mandate:MND-4711` – mandate reference of a direct debit, if the bank provides it
+                - `creditor_id:DE98ZZZ…` – creditor ID of a direct debit, if the bank provides it
                 - `amount>100` or `amount<0` – amount comparison (also `>=`, `<=`, `=`, `!=`)
                 - Combine with `AND`, `OR`, `NOT` and parentheses; `*` and `?` as wildcards, `/regex/` for regular expressions
 
