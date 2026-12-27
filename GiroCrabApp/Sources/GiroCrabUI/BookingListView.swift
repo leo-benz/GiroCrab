@@ -790,9 +790,7 @@ struct DayCardRow: View {
             }
         }
         .modifier(DayCardSegment())
-        .onChange(of: model.singleSelectedBookingID) { _, id in
-            if id != booking.id { compactDetailsCollapsed = false }
-        }
+        .modifier(ExpandsOnDeselection(id: booking.id, collapsed: $compactDetailsCollapsed))
         // the row is reused for another booking (positional identity, `StreamItem`)
         .onChange(of: booking.id) { compactDetailsCollapsed = false }
     }
@@ -870,6 +868,20 @@ struct DayCardRow: View {
                systemImage: "square.and.arrow.up") {
             if !model.selectedBookingIDs.contains(b.id) { model.selectedBookingID = b.id }
             model.openBookingExport(selection: true)
+        }
+    }
+}
+
+/// A row loses its manual collapse once it is no longer the selected one. A modifier of its own:
+/// read in `DayCardRow`, the selection would rebuild every row in view.
+private struct ExpandsOnDeselection: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let id: Booking.ID
+    @Binding var collapsed: Bool
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.singleSelectedBookingID) { _, selected in
+            if selected != id, collapsed { collapsed = false }
         }
     }
 }
@@ -996,14 +1008,39 @@ private struct SpiralNotebook: Shape {
     }
 }
 
-/// Exactly three elements: signet · name + subtitle · amount.
+/// Reads the selection for one row and hands it on as plain values: every row in view runs this
+/// small body when the selection changes, but only the rows it changes for rebuild their content.
 struct BookingRow: View {
+    @Environment(AppModel.self) private var model
+    let booking: Booking
+    var compactDetailsCollapsed = false
+    var balance: RunningBalance?
+    var striped = false
+    var hasDatedDayHeader = false
+    var hasRunningBalanceColumn = false
+    var onTextSingleClick: (() -> Void)?
+
+    var body: some View {
+        BookingRowContent(booking: booking, isSelected: model.selectedBookingIDs.contains(booking.id),
+                          isActive: model.singleSelectedBookingID == booking.id,
+                          compactDetailsCollapsed: compactDetailsCollapsed, balance: balance, striped: striped,
+                          hasDatedDayHeader: hasDatedDayHeader, hasRunningBalanceColumn: hasRunningBalanceColumn,
+                          onTextSingleClick: onTextSingleClick)
+    }
+}
+
+/// Exactly three elements: signet · name + subtitle · amount.
+private struct BookingRowContent: View {
     @Environment(\.reportRedaction) private var redaction
     @Environment(\.surfaceStyle) private var surfaceStyle
     @Environment(\.bookingDensity) private var density
     @Environment(\.textScale) private var textScale
     @Environment(AppModel.self) private var model
     let booking: Booking
+    /// The row is part of the selection.
+    let isSelected: Bool
+    /// The row is the only selected one: it shows its details.
+    let isActive: Bool
     var compactDetailsCollapsed = false
     var balance: RunningBalance?
     var striped = false
@@ -1089,7 +1126,7 @@ struct BookingRow: View {
     }
 
     private var showsDetails: Bool {
-        density.showsDetails(isActive: model.singleSelectedBookingID == booking.id && !compactDetailsCollapsed)
+        density.showsDetails(isActive: isActive && !compactDetailsCollapsed)
     }
 
     private var categoryInSummary: Bool {
@@ -1167,7 +1204,6 @@ struct BookingRow: View {
     }
 
     #if os(macOS)
-    private var isSelected: Bool { model.selectedBookingIDs.contains(booking.id) }
     /// The pointer is over the row: it shows its "•••" actions. Read only in `BookingActions`: read here,
     /// the whole row would re-run each time the pointer enters or leaves it, also while scrolling.
     @State private var isHovered = false

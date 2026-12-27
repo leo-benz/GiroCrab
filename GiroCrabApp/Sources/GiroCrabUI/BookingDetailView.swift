@@ -17,19 +17,13 @@ struct InspectorView: View {
     }
     private var layout: InspectorLayout { InspectorLayout(storageValue: layoutValue) }
 
-    private func updateLayout(_ change: (inout InspectorLayout) -> Void) {
-        var next = layout
-        change(&next)
-        withAnimation(Motion.animation(.snappy(duration: 0.2))) { layoutValue = next.persistedValue }
-    }
-
     var body: some View {
         // The bar sits above the scroll view instead of in a `safeAreaInset` or as its first row:
         // there it got no clicks, and clicks below it landed a row too low (macOS 27, #448, #492).
         VStack(spacing: 0) {
             if showsBookingCards {
                 InspectorLayoutBar(editing: $editingLayout, detail: detailBinding, canReset: !layout.isStandard) {
-                    updateLayout { $0 = .standard }
+                    withAnimation(Motion.animation(.snappy(duration: 0.2))) { layoutValue = InspectorLayout.standard.persistedValue }
                 }
             }
             ScrollViewReader { proxy in
@@ -46,30 +40,9 @@ struct InspectorView: View {
                             SelectedSavingsCard()
                             if model.isMultiSelection {
                                 MultiSelectionCard()
-                            } else if let booking = model.selectedBooking {
-                                if editingLayout {
-                                    InspectorLayoutEditor(booking: booking, layout: layout, update: updateLayout)
-                                        .environment(\.inspectorGrouped, false)
-                                } else if detail == .simple {
-                                    SimpleInspector(booking: booking) {
-                                        proxy.scrollTo(InspectorSection.note.id)
-                                    }
-                                } else {
-                                    ForEach(visibleSections(for: booking)) { section in
-                                        InspectorSectionCard(section: section, booking: booking, standardLayout: layout.isStandard) {
-                                            proxy.scrollTo(InspectorSection.note.id)
-                                        }
-                                        .id(section.id)
-                                        #if os(macOS)
-                                        if layout.isStandard && section == .categories {
-                                            MerchantHistoryCard(booking: booking, presentation: .details)
-                                        }
-                                        #endif
-                                    }
-                                }
-                                if !editingLayout && booking.externalId.hasPrefix("advanzia-post-") {
-                                    AdvanziaDelayedHoldAction(bookingID: booking.id)
-                                }
+                            } else if let booking = model.inspectorBooking {
+                                BookingInspectorCards(booking: booking, editingLayout: editingLayout,
+                                                      revealsNote: revealedNoteBookingID == booking.id, proxy: proxy)
                             } else {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Label("Keine Buchung ausgewählt", systemImage: "doc.text.magnifyingglass")
@@ -95,8 +68,8 @@ struct InspectorView: View {
                     editingLayout = false
                     if layout.hidden.contains(.note) { revealedNoteBookingID = requestedID }
                 }
-                .onChange(of: model.selectedBookingID) { _, selectedID in
-                    if revealedNoteBookingID != selectedID { revealedNoteBookingID = nil }
+                .onChange(of: model.inspectorBooking?.id) { _, shownID in
+                    if revealedNoteBookingID != shownID { revealedNoteBookingID = nil }
                 }
                 .onChange(of: detailValue) { _, _ in editingLayout = false }
                 .onChange(of: editingLayout) { _, editing in
@@ -113,9 +86,62 @@ struct InspectorView: View {
         #endif
     }
 
-    private func visibleSections(for booking: Booking) -> [InspectorSection] {
+    /// The single-booking cards are shown, so their layout can be edited.
+    private var showsBookingCards: Bool {
+        model.mainColumn != .planned && model.mainColumn != .directDebits && model.mainColumn != .subscriptions
+            && !model.isMultiSelection && model.inspectorBooking != nil
+    }
+}
+
+/// The cards of one booking. A view of its own with plain inputs: when the selection moves in the list
+/// it is not rebuilt until its `booking` changes (`AppModel.selectFromList`).
+private struct BookingInspectorCards: View {
+    @AppStorage(InspectorLayout.defaultsKey) private var layoutValue = ""
+    @AppStorage(InspectorDetail.defaultsKey) private var detailValue = InspectorDetail.advanced.rawValue
+    let booking: Booking
+    let editingLayout: Bool
+    /// The note was asked for although its card is hidden.
+    let revealsNote: Bool
+    let proxy: ScrollViewProxy
+
+    private var detail: InspectorDetail { InspectorDetail(rawValue: detailValue) ?? .advanced }
+    private var layout: InspectorLayout { InspectorLayout(storageValue: layoutValue) }
+
+    private func updateLayout(_ change: (inout InspectorLayout) -> Void) {
+        var next = layout
+        change(&next)
+        withAnimation(Motion.animation(.snappy(duration: 0.2))) { layoutValue = next.persistedValue }
+    }
+
+    var body: some View {
+        if editingLayout {
+            InspectorLayoutEditor(booking: booking, layout: layout, update: updateLayout)
+                .environment(\.inspectorGrouped, false)
+        } else if detail == .simple {
+            SimpleInspector(booking: booking) {
+                proxy.scrollTo(InspectorSection.note.id)
+            }
+        } else {
+            ForEach(visibleSections) { section in
+                InspectorSectionCard(section: section, booking: booking, standardLayout: layout.isStandard) {
+                    proxy.scrollTo(InspectorSection.note.id)
+                }
+                .id(section.id)
+                #if os(macOS)
+                if layout.isStandard && section == .categories {
+                    MerchantHistoryCard(booking: booking, presentation: .details)
+                }
+                #endif
+            }
+        }
+        if !editingLayout && booking.externalId.hasPrefix("advanzia-post-") {
+            AdvanziaDelayedHoldAction(bookingID: booking.id)
+        }
+    }
+
+    private var visibleSections: [InspectorSection] {
         let sections: [InspectorSection]
-        if revealedNoteBookingID == booking.id, layout.hidden.contains(.note) {
+        if revealsNote, layout.hidden.contains(.note) {
             sections = layout.visible + [.note]
         } else {
             sections = layout.visible
@@ -123,12 +149,6 @@ struct InspectorView: View {
         // The salary card renders nothing for an outflow. Skip the section so the
         // flat list does not show a divider with no content below it.
         return sections.filter { $0 != .salary || booking.amountCents > 0 }
-    }
-
-    /// The single-booking cards are shown, so their layout can be edited.
-    private var showsBookingCards: Bool {
-        model.mainColumn != .planned && model.mainColumn != .directDebits && model.mainColumn != .subscriptions
-            && !model.isMultiSelection && model.selectedBooking != nil
     }
 }
 

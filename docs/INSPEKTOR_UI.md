@@ -26,6 +26,8 @@ Mit „Anpassen“ lassen sich Abschnitte verschieben, aus- und einblenden und a
 
 Auf dem Mac öffnet ein Klick auf die Kategorie in der Buchungszeile eine scrollbare Liste mit Haupt- und Unterkategorien. Das Suchfeld darüber hat sofort den Fokus und findet zuweisbare Kategorien über einen zusammenhängenden Teil ihres Pfads, ohne Groß-/Kleinschreibung und Akzente. Die Reihenfolge bleibt die der Liste. Markiert ist die erste Kategorie, deren eigener Name mit dem Text beginnt, sonst der erste Treffer. `↑`/`↓` bewegen die Markierung, `↩` weist die markierte Kategorie zu, `esc` leert erst das Feld und schließt dann. Gehört die angeklickte Buchung zur Mehrfachauswahl, gilt die Änderung für alle ausgewählten Buchungen. „Ohne Kategorie“ entfernt die Zuordnung. In der Kompaktansicht öffnet der Klick auf die Kategorie die Auswahl und lässt die Zeilendetails in ihrem aktuellen Zustand.
 
+Auf dem Mac markiert ein Klick oder eine Pfeiltaste in der Buchungsliste zuerst die Zeile; der Inspektor folgt unmittelbar danach. Wechselt die Auswahl schnell (gehaltene Pfeiltaste), folgt er erst, wenn sie zur Ruhe kommt (`AppModel.selectFromList`). Sprünge, „Notiz bearbeiten …“ und Mehrfachauswahl nehmen ihn sofort mit.
+
 ## Darstellung und Prüfung
 
 - Jeder Abschnitt steht in einer abgerundeten Gruppe (`.inspectorGroup()`, `InspectorGroups.swift`): auf dem Mac wie in den Systemeinstellungen auf einer leicht abgedunkelten Grundfläche, auf iPhone und iPad mit den Farben gruppierter Listen. Im Anpassen-Modus bleiben die Abschnitte flach, damit sie nicht doppelt gerahmt sind. Hervorhebungen kennzeichnen eine Auswahl oder einen Vorschlag.
