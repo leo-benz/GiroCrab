@@ -16,8 +16,8 @@ Das Geld auf den gewählten Konten wird Monat für Monat auf Kategorien verteilt
   Monat, bis sie geändert wird.
 - **Einnahmen** sind alle Kategorien, deren „Rolle in Auswertungen“ „Einkommen“ oder „Gehalt“ ist (auch geerbt). Das Budget
   hat dafür keine eigene Liste; eine geänderte Rolle wirkt sofort und für alle Monate. In den Budget-Einstellungen wird nur
-  gewählt, ob das Geld im selben oder erst im nächsten Monat verteilt werden kann; Unterkategorien folgen, bis sie selbst
-  eingestellt werden. Einnahmen stehen nicht in der Tabelle.
+  einmal für alle Einnahmen gewählt, ob das Geld im selben oder erst im nächsten Monat verteilt werden kann. Früher je
+  Kategorie Eingestelltes („Je nach Kategorie“) gilt, bis dort gewählt wird. Einnahmen stehen nicht in der Tabelle.
 - **Buchungen ohne Kategorie** verändern direkt „Noch zu verteilen“.
 - **Obergruppen** zeigen Summen. Buchungen direkt in einer Obergruppe bekommen darunter eine eigene Zeile.
 

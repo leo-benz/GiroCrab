@@ -132,27 +132,28 @@ struct BudgetSettingsSheet: View {
         }
     }
 
+    /// One choice for all income: which categories are income is decided by their role alone.
     private var incomeSection: some View {
         let income = model.envelopeIncomeCategories
+        let common = timing.common(in: income)
         return Section {
-            ForEach(income, id: \.budgetIncomeRowID) { category in
-                Picker(selection: Binding(
-                    get: { timing.isNextMonth(category, in: income) },
-                    set: { timing.set($0, for: category, in: income) }
-                )) {
-                    Text("Im selben Monat").tag(false)
-                    Text("Im nächsten Monat").tag(true)
-                } label: {
-                    Text(category.path).lineLimit(1).sensitive(.categoryNames)
-                }
-            }
             if income.isEmpty {
                 Text("Keine Kategorie hat die Rolle „Einkommen“ oder „Gehalt“.").foregroundStyle(Theme.secondary)
+            } else {
+                Picker("Verfügbar", selection: Binding(
+                    get: { common },
+                    set: { if let next = $0 { timing.setAll(next, in: income) } }
+                )) {
+                    Text("Im selben Monat").tag(Bool?.some(false))
+                    Text("Im nächsten Monat").tag(Bool?.some(true))
+                    // set per category by an earlier version: stays until one of the two is chosen
+                    if common == nil { Text("Je nach Kategorie").tag(Bool?.none) }
+                }
             }
         } header: {
             Text("Einnahmen").appSectionHeader()
         } footer: {
-            Text("Kategorien mit der Rolle „Einkommen“ oder „Gehalt“ sind Geld zum Verteilen, wahlweise erst im Folgemonat. Die Rolle ändern Sie in der Seitenleiste im Kontextmenü der Kategorie unter „Rolle in Auswertungen“.")
+            Text("Alle Kategorien mit der Rolle „Einkommen“ oder „Gehalt“ zählen automatisch. Die Rolle ändern Sie in der Seitenleiste im Kontextmenü der Kategorie unter „Rolle in Auswertungen“.")
         }
     }
 
@@ -165,10 +166,4 @@ struct BudgetSettingsSheet: View {
         changed()
         dismiss()
     }
-}
-
-private extension GiroCrabCore.Category {
-    /// Not the bare number: an account row of the same form can have it too, and the form then draws
-    /// its groups around the wrong rows.
-    var budgetIncomeRowID: String { "income-\(id)" }
 }

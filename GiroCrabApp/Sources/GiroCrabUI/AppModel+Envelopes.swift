@@ -112,17 +112,16 @@ struct BudgetIncomeTiming: Equatable {
         return isNextMonth(parent, in: income)
     }
 
-    /// The income categories below follow.
-    mutating func set(_ next: Bool, for category: GiroCrabCore.Category, in income: [GiroCrabCore.Category]) {
-        func clear(below id: Int64) {
-            for child in income where child.parentId == id {
-                nextMonth[child.id] = nil
-                clear(below: child.id)
-            }
-        }
-        clear(below: category.id)
-        nextMonth[category.id] = nil
-        if isNextMonth(category, in: income) != next { nextMonth[category.id] = next }
+    /// The choice all income categories share; `nil` = they differ.
+    func common(in income: [GiroCrabCore.Category]) -> Bool? {
+        let choices = Set(income.map { isNextMonth($0, in: income) })
+        return choices.count > 1 ? nil : choices.first ?? false
+    }
+
+    /// `income`: in the order of the tree, so a category below another one just follows it.
+    mutating func setAll(_ next: Bool, in income: [GiroCrabCore.Category]) {
+        nextMonth = [:]
+        for category in income where isNextMonth(category, in: income) != next { nextMonth[category.id] = next }
     }
 
     /// Without categories that are no income any more.

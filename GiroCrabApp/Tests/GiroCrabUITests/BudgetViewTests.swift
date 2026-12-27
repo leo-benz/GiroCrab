@@ -64,20 +64,26 @@ final class BudgetViewTests: XCTestCase {
         XCTAssertFalse(after.contains(spending.id))
     }
 
-    func testCategoriesBelowFollowUntilTheyAreSetThemselves() throws {
+    func testOneChoiceCoversAllIncome() throws {
         let model = makeModel()
         let income = model.envelopeIncomeCategories
         let child = try XCTUnwrap(income.first { c in income.contains { $0.id == c.parentId } })
         let parent = try XCTUnwrap(income.first { $0.id == child.parentId })
         var timing = BudgetIncomeTiming([])
-        XCTAssertFalse(timing.isNextMonth(child, in: income))
-        timing.set(true, for: parent, in: income)
+        XCTAssertEqual(timing.common(in: income), false)
+        timing.setAll(true, in: income)
+        XCTAssertEqual(timing.common(in: income), true)
         XCTAssertTrue(timing.isNextMonth(child, in: income))
-        timing.set(false, for: child, in: income)
-        XCTAssertFalse(timing.isNextMonth(child, in: income))
-        XCTAssertEqual(timing.stored(in: income).count, 2)
-        timing.set(true, for: child, in: income)
-        XCTAssertEqual(timing.stored(in: income), [EnvelopeIncome(categoryId: parent.id, nextMonth: true)])
+        XCTAssertFalse(timing.stored(in: income).contains { $0.categoryId == child.id }, "follows the category above")
+        // set per category by an earlier version: kept until one choice is made for all
+        let mixed = [EnvelopeIncome(categoryId: parent.id, nextMonth: true), EnvelopeIncome(categoryId: child.id, nextMonth: false)]
+        timing = BudgetIncomeTiming(mixed)
+        XCTAssertNil(timing.common(in: income))
+        XCTAssertEqual(Set(timing.stored(in: income).map(\.categoryId)), [parent.id, child.id])
+        timing.setAll(false, in: income)
+        XCTAssertEqual(timing.common(in: income), false)
+        XCTAssertTrue(timing.stored(in: income).isEmpty)
+        timing.setAll(true, in: income)
         // a category that is no income any more is not stored
         XCTAssertTrue(timing.stored(in: []).isEmpty)
     }
