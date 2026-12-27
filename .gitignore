@@ -121,6 +121,7 @@ __pycache__/
 *.jsonl
 dist/
 dist-test/
+dist-fork/
 
 # Local build output (xcframework staging etc.)
 /build/
