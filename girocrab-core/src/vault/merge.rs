@@ -54,6 +54,7 @@ impl Vault {
         // categories and rules (newest edit wins, deletions stay deleted)
         let cat_map = crate::sync_merge::merge_categories(&tx, &mut st)?;
         let rule_map = crate::sync_merge::merge_rules(&tx, &cat_map, &acc_map, legacy, &mut st)?;
+        crate::envelopes::merge_attached(&tx, &acc_map)?;
         // bookings only point at live categories and rules
         let cat_map = crate::sync_merge::live_targets(&tx, "categories", &cat_map)?;
         let rule_map = crate::sync_merge::live_targets(&tx, "rules", &rule_map)?;
