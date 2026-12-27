@@ -2806,6 +2806,10 @@ fn english(de: &str) -> Option<&'static str> {
         "Ungültiger Cashflow-Zeitraum." => "Invalid cash flow period.",
         "Ungültiger Zeitraum." => "Invalid period.",
         "Das Budget muss größer als 0 sein." => "The budget must be greater than 0.",
+        "Der Betrag ist zu groß." => "The amount is too large.",
+        "Der Budgetplan ist nicht lesbar." => "The budget plan cannot be read.",
+        "Es ist kein Budgetplan eingerichtet." => "No budget plan has been set up.",
+        "Wählen Sie mindestens ein Konto." => "Choose at least one account.",
         "Kategorie {0}" => "Category {0}",
         "Eine Splitbuchung braucht mindestens zwei Teilbeträge ungleich 0." => {
             "A split booking needs at least two non-zero parts."

@@ -571,6 +571,7 @@ struct MainSplitView: View {
             case .directDebits: DirectDebitsView()
             case .subscriptions: SubscriptionsView()
             case .wealth: WealthView()
+            case .budget: BudgetView()
             case .bookings: AccountColumn()
             }
         }
@@ -979,7 +980,7 @@ struct MainSplitView: View {
         case .planned: model.selectedPlannedID != nil
         case .directDebits: model.selectedMandateID != nil
         case .subscriptions: model.selectedSubscriptionID != nil
-        case .documents, .wealth: false
+        case .documents, .wealth, .budget: false
         }
     }
 
@@ -995,7 +996,8 @@ struct MainSplitView: View {
 
         init(_ column: MainColumn) {
             switch column {
-            case .bookings: self = .bookings
+            // no tab of its own: opened from the sidebar, like the categories
+            case .bookings, .budget: self = .bookings
             case .wealth: self = .wealth
             case .planned, .directDebits, .subscriptions: self = .payments
             case .documents: self = .documents

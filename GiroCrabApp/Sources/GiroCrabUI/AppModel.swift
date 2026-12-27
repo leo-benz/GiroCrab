@@ -1405,6 +1405,7 @@ public final class AppModel {
             case "lastschriften", "debits": sidebarSelection = .directDebits
             case "abos", "subscriptions": sidebarSelection = .subscriptions
             case "vermoegen", "vermögen", "wealth": sidebarSelection = .wealth
+            case "budget": seedDemoEnvelopes(); sidebarSelection = .budget
             case "vermoegen-cash": sidebarSelection = .wealth; wealthScope = .cash
             case "vermoegen-wertpapiere": sidebarSelection = .wealth; wealthScope = .securities
             case "vermoegen-ausschuettungen": sidebarSelection = .wealth; wealthScope = .securities; wealthShowsDistributions = true

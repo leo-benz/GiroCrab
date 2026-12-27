@@ -155,7 +155,7 @@ struct AccountsSectionHeader: View {
             }
         }
         // no gap to rows above when the heading is the first row
-        .padding(.top, model.showsInSidebar(.newBookings) || model.showsInSidebar(.wealth) ? 12 : 4)
+        .padding(.top, model.showsInSidebar(.newBookings) || model.showsInSidebar(.wealth) || model.showsInSidebar(.budget) ? 12 : 4)
     }
 }
 

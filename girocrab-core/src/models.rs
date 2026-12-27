@@ -1638,6 +1638,71 @@ pub struct KnownRecipient {
     pub hidden: bool,
 }
 
+/// Settings of the envelope budget (`envelopes.rs`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EnvelopeSettings {
+    pub start_year: i32,
+    pub start_month: u32,
+    /// Money on the accounts when the start month begins.
+    pub start_balance_cents: i64,
+    pub account_ids: Vec<i64>,
+    /// Categories (with their sub-categories) whose bookings are money to assign.
+    pub income: Vec<EnvelopeIncome>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EnvelopeIncome {
+    pub category_id: i64,
+    /// The money can be assigned from the following month on.
+    pub next_month: bool,
+}
+
+/// One month of the envelope budget.
+/// `to_budget = carried + income + overspent + uncategorized - budgeted`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EnvelopeMonth {
+    pub year: i32,
+    pub month: u32,
+    /// Left to assign from the month before (the starting balance in the first month).
+    pub carried_cents: i64,
+    pub income_cents: i64,
+    /// Overspending of the month before (0 or negative).
+    pub overspent_cents: i64,
+    pub uncategorized_cents: i64,
+    pub budgeted_cents: i64,
+    /// Sum of the bookings in the envelopes; spending is negative.
+    pub activity_cents: i64,
+    pub balance_cents: i64,
+    /// Negative when more is assigned than there is.
+    pub to_budget_cents: i64,
+    /// Income of this month that can be assigned from the next one on.
+    pub held_cents: i64,
+    /// Envelopes in the order of the category tree.
+    pub rows: Vec<EnvelopeRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EnvelopeRow {
+    pub category_id: i64,
+    pub name: String,
+    pub sf_symbol: String,
+    pub color_hex: String,
+    pub depth: u32,
+    /// Sums of the category with everything below it. What is booked or assigned directly in it
+    /// follows as a row of its own with the same `category_id`.
+    pub is_group: bool,
+    pub budgeted_cents: i64,
+    /// Sum of the bookings; spending is negative.
+    pub activity_cents: i64,
+    pub balance_cents: i64,
+    /// Overspending stays in the category.
+    pub rolls_overspending: bool,
+}
+
 /// Budget progress of one category for one month.
 #[derive(Debug, Clone, uniffi::Record)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -27,6 +27,8 @@ enum SidebarItem: Hashable {
     case subscriptions
     /// "Vermögen": cash and assets (depots) minus liabilities
     case wealth
+    /// „Budget“: envelope budgeting per category and month
+    case budget
 
     /// The sidebar rows this selection highlights.
     var rows: [SidebarItem] {
@@ -55,7 +57,7 @@ enum SidebarItem: Hashable {
     var usesTotalsContext: Bool {
         switch self {
         case .allAccounts, .group, .bank, .userGroup: true
-        case .account, .accounts, .category, .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth:
+        case .account, .accounts, .category, .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth, .budget:
             false
         }
     }
@@ -65,10 +67,10 @@ enum SidebarItem: Hashable {
 /// (`AppModel.mainColumn`). Accounts, groups and categories all show bookings
 /// (or a depot / Sachwerte view, decided by `AccountColumn`).
 enum MainColumn: Equatable {
-    case bookings, documents, planned, directDebits, subscriptions, wealth
+    case bookings, documents, planned, directDebits, subscriptions, wealth, budget
 
-    /// The right column: Belege & Postbox has its own preview, Vermögen no booking list.
-    var hasInspector: Bool { self != .documents && self != .wealth }
+    /// The right column: Belege & Postbox has its own preview, Vermögen and Budget no booking list.
+    var hasInspector: Bool { self != .documents && self != .wealth && self != .budget }
 
     init(_ item: SidebarItem?) {
         switch item {
@@ -77,6 +79,7 @@ enum MainColumn: Equatable {
         case .directDebits?: self = .directDebits
         case .subscriptions?: self = .subscriptions
         case .wealth?: self = .wealth
+        case .budget?: self = .budget
         default: self = .bookings
         }
     }

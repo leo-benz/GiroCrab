@@ -45,6 +45,7 @@ pub mod distributions;
 pub mod document_links;
 pub mod documents;
 pub mod ebon;
+pub mod envelopes;
 pub mod error;
 pub mod export;
 mod ffi;

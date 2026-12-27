@@ -36,7 +36,7 @@ extension AppModel {
         case .group(let id): !(groups.first { $0.id == id }?.accounts.isEmpty ?? true)
         case .bank(let key): bankGroup(for: key) != nil
         case .userGroup(let uuid): userGroups.contains { $0.uuid == uuid }
-        case .allAccounts, .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth: true
+        case .allAccounts, .uncategorized, .documents, .newBookings, .planned, .directDebits, .subscriptions, .wealth, .budget: true
         }
     }
 
@@ -79,7 +79,7 @@ extension AppModel {
         switch mainColumn {
         // the distributions pages' bars are their content, with their own year and unit pickers
         case .wealth: return wealthScope != .tangibles && !(wealthScope == .securities && wealthShowsDistributions)
-        case .documents, .planned, .directDebits, .subscriptions: return false
+        case .documents, .planned, .directDebits, .subscriptions, .budget: return false
         case .bookings:
             switch presentation {
             case .securities: return depotTab != .activities && depotTab != .distributions
