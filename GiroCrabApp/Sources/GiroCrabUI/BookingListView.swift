@@ -132,9 +132,7 @@ struct BookingStreamView: View {
                                             #endif
                                             .trackScrollDay(day.date)
                                     case .row(let b, let isLast, let n):
-                                        DayCardRow(booking: b, isLast: isLast, balance: model.listBalances.bookings[b.id],
-                                                   striped: n % 2 == 1, hasDatedDayHeader: density.showsDatedDayHeaders,
-                                                   hasRunningBalanceColumn: hasRunningBalanceColumn)
+                                        bookingRow(b, isLast: isLast, striped: n % 2 == 1, hasRunningBalanceColumn: hasRunningBalanceColumn)
                                             .trackScrollDay(b.bookingDate)
                                             .onAppear { model.bookingRowAppeared(n) }
                                     }
@@ -171,10 +169,20 @@ struct BookingStreamView: View {
                     bookingViewportWidth = width
                 }
                 #endif
-                .onScrollPhaseChange { _, phase in scrollPhase = phase }
+                .onScrollPhaseChange { _, phase in
+                    scrollPhase = phase
+                    #if os(macOS)
+                    if phase != .idle { rowBuilder.scrollBegins() }
+                    #endif
+                }
                 // the user moves the list while a clicked day still loads: stay there. Not by the phase,
                 // a mouse wheel leaves it idle.
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in model.pendingDayJump = nil }
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, offset in
+                    model.pendingDayJump = nil
+                    #if os(macOS)
+                    rowBuilder.moved(to: offset)
+                    #endif
+                }
                 // Scrolled or dragged to the very end with bookings still missing: a jump past the
                 // rows that fetch the next page early, load the rest and stay at the end (#2372).
                 // Only while the user scrolls: a shorter new list also ends where the old one was.
@@ -330,6 +338,18 @@ struct BookingStreamView: View {
     }
 
 
+    private func bookingRow(_ b: Booking, isLast: Bool, striped: Bool, hasRunningBalanceColumn: Bool) -> some View {
+        #if os(macOS)
+        ScrollingBookingRow(builder: rowBuilder, booking: b, isLast: isLast, balance: model.listBalances.bookings[b.id],
+                            striped: striped, hasDatedDayHeader: density.showsDatedDayHeaders,
+                            hasRunningBalanceColumn: hasRunningBalanceColumn)
+        #else
+        DayCardRow(booking: b, isLast: isLast, balance: model.listBalances.bookings[b.id],
+                   striped: striped, hasDatedDayHeader: density.showsDatedDayHeaders,
+                   hasRunningBalanceColumn: hasRunningBalanceColumn)
+        #endif
+    }
+
     /// SwiftUI gives key presses in a popover of a row to the list first. While a text field has the cursor
     /// (`BookingCategoryPicker`, amount filter), the list passes them on; not for text selected in a row (read-only).
     #if os(macOS)
@@ -369,6 +389,7 @@ struct BookingStreamView: View {
     @State private var scrollerInset: CGFloat = 0
     #if os(macOS)
     @State private var streamScrollView = StreamScrollView()
+    @State private var rowBuilder = ScrollingRowBuilder()
     #endif
     /// Whether the user is scrolling the stream now (`loadRestOfStream` only then).
     @State private var scrollPhase: ScrollPhase = .idle
@@ -1291,7 +1312,8 @@ private struct BookingRowContent: View {
             .modifier(BookingAmountColumn())
             .bookingNoteOccupied()
         }
-        .frame(minHeight: 32 * textScale)
+        // One height for every two-line row, whatever its symbols and tags: `LedgerRowPreview` stands in for it.
+        .frame(height: BookingLedgerColumns.contentHeight(scale: textScale, markers: model.showsAccountMarkers))
         .onHover { isHovered = $0 }
         .padding(.horizontal, ViewLayout.streamRowInset)
         .padding(.vertical, 10)
@@ -2044,7 +2066,7 @@ private extension LabeledContentStyle where Self == InlineSumStyle {
 
 /// Selection highlight reads selection locally instead of invalidating day cards.
 /// Compact booking rows also observe the active selection to expand their details.
-private struct RowSelectionBackground: View {
+struct RowSelectionBackground: View {
     @Environment(AppModel.self) private var model
     @Environment(\.listSelectionPalette) private var palette
     let id: Booking.ID
@@ -2449,7 +2471,7 @@ struct BookingCategoryLabel: View {
 }
 
 /// Tags of a booking row as quiet "#name" pills (6 pt radius); up to two, then „+n“.
-private struct BookingTagPills: View {
+struct BookingTagPills: View {
     let tags: [BookingTag]
     @Environment(\.onSelectedBookingRow) private var onSelection
     @Environment(\.listSelectionPalette) private var palette
@@ -2621,6 +2643,12 @@ struct BookingLedgerColumns {
     }
 
     var stacksCategory: Bool { fieldsWidth < categoryWidth + 60 * scale }
+
+    /// Height of the standard row between its paddings: two text lines, a little more with account chips.
+    static func contentHeight(scale: CGFloat, markers: Bool) -> CGFloat {
+        let lines: CGFloat = scale < 1.1 ? 34 : scale < 1.25 ? 40 : 42 // `AppTextSize`: ×1, ×1.15, ×1.3
+        return lines + (markers ? (scale < 1.1 ? 2 : 1) : 0)
+    }
 
     // At narrow widths the category owns the second line. The inspector keeps the purpose.
     var standardCategoryWidth: CGFloat? { stacksCategory ? nil : categoryWidth }
