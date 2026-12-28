@@ -3076,6 +3076,8 @@ fn store_fetch_inner(
         // any other stored booking keeps its category, or none (#2957)
         inserted_ids.extend(renewed_ids);
         let categorized = Vault::apply_rules_to_new(&tx, &inserted_ids)?;
+        // a charge or an order may have come in: what belongs together is linked
+        crate::importers::amazon_links::after_fetch(&tx)?;
         if let Some(state) = &mut data.state {
             fints::drop_tan_medium_emptied_meanwhile(
                 &tx,

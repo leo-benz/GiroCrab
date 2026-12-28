@@ -6,6 +6,7 @@
 //! / merge pipeline.
 
 mod account_export;
+pub(crate) mod amazon_links;
 pub mod amazon_orders;
 pub mod moneymoney_db;
 pub mod moneymoney_import;

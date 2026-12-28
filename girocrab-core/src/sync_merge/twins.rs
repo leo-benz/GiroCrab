@@ -18,7 +18,10 @@
 //! login was added after the import, e.g. Enable Banking) can be the twin of
 //! a bank account of any login, but only by IBAN and currency; a depot without
 //! IBAN only when exactly one bank depot has its number, name and bank (#400:
-//! other unlinked accounts without IBAN stay apart).
+//! other unlinked accounts without IBAN stay apart). Except an account of orders: it never has an
+//! IBAN, and the first fetch of an order login takes over the import, which is linked to no login
+//! or to that of the shop's card (`importers::amazon_orders`), so number, kind and most bookings
+//! decide.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
@@ -165,19 +168,27 @@ pub(crate) fn adopt_on_merge(
     if ext.starts_with(MM_PREFIX) {
         return Ok(None);
     }
+    let orders: bool = conn
+        .query_row(
+            "SELECT connector = 'amazon-orders' FROM main.bank_connections WHERE id = ?1",
+            [connection_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
     let candidates: Vec<Ident> = conn
         .prepare(&format!(
             "SELECT {IDENT_COLUMNS}, connection_id FROM main.accounts
-              WHERE (connection_id = ?1 OR connection_id IS NULL)
+              WHERE (connection_id = ?1 OR connection_id IS NULL OR ?2)
                 AND external_ref LIKE 'moneymoney-db:%' AND deleted_ms IS NULL
               ORDER BY id"
         ))?
-        .query_map([connection_id], |r| {
+        .query_map(params![connection_id, orders], |r| {
             Ok((ident(r)?, r.get::<_, Option<i64>>(6)?))
         })?
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .filter(|(mm, login)| login.is_some() || !mm.iban.is_empty())
+        .filter(|(mm, login)| login.is_some() || !mm.iban.is_empty() || orders)
         .map(|(mm, _)| mm)
         .collect();
     let found = best(
@@ -198,6 +209,18 @@ pub(crate) fn adopt_on_merge(
 /// `connection_id`, or none) is a twin of. A depot, identified by its number,
 /// may be on another login of the same connector.
 fn bank_twin(conn: &Connection, mm: &Ident, connection_id: Option<i64>) -> CoreResult<Option<i64>> {
+    match twin_on_login(conn, mm, connection_id)? {
+        None if mm.iban.is_empty() && !mm.number.is_empty() => order_twin(conn, mm),
+        found => Ok(found),
+    }
+}
+
+/// [`bank_twin`] without the accounts of order logins.
+fn twin_on_login(
+    conn: &Connection,
+    mm: &Ident,
+    connection_id: Option<i64>,
+) -> CoreResult<Option<i64>> {
     // A twin without IBAN folded unlinked or from another login was matched
     // as a depot; folded, it follows its bank depot's kind (#2164), so it
     // still counts as one here. A live account has to be a depot.
@@ -249,6 +272,32 @@ fn bank_twin(conn: &Connection, mm: &Ident, connection_id: Option<i64>) -> CoreR
     }
     best(banks.iter().filter(|b| same_account(mm, b)), |bank| {
         twin_score(conn, "main", mm, "main", bank)
+    })
+}
+
+/// The account of an order login that took over the import `mm`, whichever login the import had
+/// put that on: same kind and number, most bookings shared, and only one such account.
+fn order_twin(conn: &Connection, mm: &Ident) -> CoreResult<Option<i64>> {
+    let logins: Vec<Ident> = conn
+        .prepare(&format!(
+            "SELECT {IDENT_COLUMNS} FROM main.accounts
+              WHERE connection_id IN (SELECT id FROM main.bank_connections
+                                       WHERE connector = 'amazon-orders' AND deleted_ms IS NULL)
+                AND external_ref NOT LIKE 'moneymoney-db:%' AND deleted_ms IS NULL
+              ORDER BY id"
+        ))?
+        .query_map([], ident)?
+        .collect::<Result<_, _>>()?;
+    let mut found = Vec::new();
+    for account in logins.iter().filter(|a| same_account(mm, a)) {
+        // an empty import shares nothing that would tell
+        if twin_score(conn, "main", mm, "main", account)?.is_some_and(|n| n > 0) {
+            found.push(account.id);
+        }
+    }
+    Ok(match found.as_slice() {
+        [only] => Some(*only),
+        _ => None,
     })
 }
 

@@ -503,7 +503,7 @@ fn own_api() -> Vec<(ConnectorKind, &'static str, &'static str, &'static str)> {
             ConnectorKind::AmazonOrders,
             "Amazon Bestellungen",
             "",
-            "amazon kundenkonto bestellungen einkäufe shop",
+            "kundenkonto shopping einkauf einkaufe",
         ),
     ]
     .into_iter()
@@ -1233,6 +1233,25 @@ mod tests {
                 assert_eq!(fold(b), b);
                 assert_eq!(own_login_for_name(b), Some(kind), "{b}");
             }
+        }
+    }
+
+    #[test]
+    fn amazon_orders_are_found_by_everyday_words() {
+        for q in [
+            "amazon",
+            "Amazon Shopping",
+            "amazon shop",
+            "Amazon Einkauf",
+            "amazon einkäufe",
+            "Amazon Kundenkonto",
+        ] {
+            let hits = search(q, vec![], 12);
+            assert!(
+                hits.iter()
+                    .any(|r| r.connector == Some(ConnectorKind::AmazonOrders)),
+                "{q}"
+            );
         }
     }
 

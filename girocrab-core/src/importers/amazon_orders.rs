@@ -11,6 +11,7 @@
 //! Ported from the MoneyMoney extension `amazon-bestellungen.lua`; Business /
 //! analytics-report handling is intentionally not included.
 
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
@@ -30,6 +31,23 @@ use crate::vault::Vault;
 pub struct Capture {
     #[serde(default)]
     pub orders: Vec<Order>,
+    /// Amazon's payment history: which charge pays which order.
+    #[serde(default)]
+    pub payments: Vec<Payment>,
+}
+
+/// One entry of the payment history as displayed.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Payment {
+    #[serde(default)]
+    pub date: String,
+    /// "-22,99 €" = charged, "+22,99 €" = refunded.
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub orders: Vec<String>,
+    #[serde(default)]
+    pub method: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -58,6 +76,9 @@ pub struct Item {
     /// Product id from the item's `/dp/<ASIN>` link (#354); "" = no link.
     #[serde(default)]
     pub asin: String,
+    /// Price of one piece as displayed, e.g. "16,99 €"; "" = not shown.
+    #[serde(default)]
+    pub price: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -279,6 +300,85 @@ pub fn bookings(orders: &[Order]) -> Vec<Booking> {
     out
 }
 
+/// Purpose of the entry that offsets an order, as the imported accounts have it.
+pub(super) const CONTRA: &str = "Amazon contra ";
+
+/// The same bookings the way an imported order account has them: one per item
+/// and one that offsets the order, so the account stays at zero (the payment is
+/// on the bank account or card). The first item keeps the order's id: documents
+/// and the list of known orders go by it. Without a price for every item the
+/// order stays one booking.
+fn itemised(orders: &[Order], parsed: Vec<Booking>) -> Vec<Booking> {
+    let mut out = Vec::new();
+    for b in parsed {
+        let code = code_of(&b.id).to_string();
+        let contra = |id: String| Booking {
+            id,
+            cents: -b.cents,
+            purpose: format!("{CONTRA}{code}"),
+            text: "",
+            item_refs: String::new(),
+            ..b.clone()
+        };
+        if b.id.starts_with("amazon-refund:") {
+            let n = b.id.split(':').nth(2).unwrap_or_default();
+            let entry = contra(format!("amazon-refund-contra:{code}:{n}"));
+            out.extend([b, entry]);
+            continue;
+        }
+        let entry = (b.cents != 0).then(|| contra(format!("amazon-contra:{code}")));
+        let items: Vec<&Item> = orders
+            .iter()
+            .find(|o| o.code.trim() == code)
+            .map(|o| {
+                o.items
+                    .iter()
+                    .filter(|i| !i.title.trim().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let prices: Option<Vec<i64>> = items
+            .iter()
+            .map(|i| Some(price_cents(&i.price)?.abs() * i64::from(i.qty.unwrap_or(1).max(1))))
+            .collect();
+        match prices {
+            Some(prices) if items.len() > 1 => {
+                // shipping, discounts: what the items do not add up to
+                let rest = b.cents + prices.iter().sum::<i64>();
+                for (n, (item, cents)) in items.iter().zip(prices).enumerate() {
+                    let one = Order {
+                        code: code.clone(),
+                        items: vec![(*item).clone()],
+                        ..Default::default()
+                    };
+                    out.push(Booking {
+                        id: match n {
+                            0 => b.id.clone(),
+                            _ => format!("amazon-item:{code}:{n}"),
+                        },
+                        cents: -cents,
+                        purpose: purpose(&one),
+                        item_refs: item_refs(&one),
+                        ..b.clone()
+                    });
+                }
+                if rest != 0 {
+                    out.push(Booking {
+                        id: format!("amazon-item:{code}:rest"),
+                        cents: rest,
+                        purpose: format!("Versand und Rabatte – Bestellung {code}"),
+                        item_refs: String::new(),
+                        ..b.clone()
+                    });
+                }
+            }
+            _ => out.push(b),
+        }
+        out.extend(entry);
+    }
+    out
+}
+
 fn to_fetch(connection_id: i64, name: &str, bookings: Vec<Booking>) -> FetchResult {
     let account_ref = format!("amazon-orders-{connection_id}");
     let transactions = bookings
@@ -351,12 +451,6 @@ impl crate::connectors::BankConnector for WebOnlyConnector {
     }
 }
 
-fn parse_capture(json: &str) -> Vec<Booking> {
-    serde_json::from_str::<Capture>(json)
-        .map(|c| bookings(&c.orders))
-        .unwrap_or_default()
-}
-
 #[uniffi::export]
 impl Vault {
     /// Imports the JSON captured from the Amazon order history (see module docs).
@@ -372,17 +466,34 @@ impl Vault {
                     message: "not an Amazon connection".into(),
                 });
             }
-            let mut parsed = parse_capture(&orders_json);
+            let capture = serde_json::from_str::<Capture>(&orders_json).ok();
+            let orders = capture.as_ref().map_or(&[][..], |c| &c.orders);
+            let mut parsed = bookings(orders);
             // every order found was already known and skipped (#1035): nothing new
-            let none_sent =
-                serde_json::from_str::<Capture>(&orders_json).is_ok_and(|c| c.orders.is_empty());
-            if parsed.is_empty() && !none_sent {
+            if parsed.is_empty() && !capture.as_ref().is_some_and(|c| c.orders.is_empty()) {
                 return Err(CoreError::InvalidInput {
                     message: tr("Keine Bestellungen erkannt.").into(),
                 });
             }
+            let per_item = self.adopt_imported_orders(connection_id, &mut parsed)?;
+            if per_item {
+                parsed = itemised(orders, parsed);
+            }
             self.heal_amazon_amounts(connection_id, &mut parsed)?;
-            run.store(kind, to_fetch(connection_id, &name, parsed))
+            if let Some(c) = &capture {
+                let kept = if per_item { &[][..] } else { orders };
+                super::amazon_links::remember(&*self.db()?, kept, &c.payments)?;
+            }
+            let before: i64 =
+                self.db()?
+                    .query_row("SELECT IFNULL(MAX(id), 0) FROM transactions", [], |r| {
+                        r.get(0)
+                    })?;
+            let summary = run.store(kind, to_fetch(connection_id, &name, parsed))?;
+            if per_item {
+                self.categorise_contra(connection_id, before)?;
+            }
+            Ok(summary)
         })
     }
 }
@@ -405,7 +516,17 @@ impl Vault {
             return Ok(Vec::new());
         };
         let db = self.db()?;
-        known_orders_before(&db, connection_id, &iso(cutoff))
+        let cutoff = iso(cutoff);
+        let mut codes = known_orders_before(&db, connection_id, &cutoff)?;
+        if let Some(account) = order_account(&db, connection_id)? {
+            codes.extend(
+                imported_orders(&db, account)?
+                    .into_iter()
+                    .filter(|(_, o)| o.last_date < cutoff)
+                    .map(|(code, _)| code),
+            );
+        }
+        Ok(codes)
     }
 }
 
@@ -435,7 +556,145 @@ fn known_orders_before(
     Ok(codes)
 }
 
+/// The live order account of an Amazon login.
+fn order_account(db: &rusqlite::Connection, connection_id: i64) -> Result<Option<i64>, CoreError> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM accounts WHERE connection_id = ?1 AND external_ref = ?2 AND deleted_ms IS NULL",
+            rusqlite::params![connection_id, format!("amazon-orders-{connection_id}")],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// What an account imported from another app holds of one order.
+#[derive(Default)]
+struct ImportedOrder {
+    last_date: String,
+    /// Amounts of its credit bookings (refunds, but also offsetting entries).
+    credits: Vec<i64>,
+}
+
+/// Order code -> its bookings that did not come from this connector (deleted
+/// ones too: they stay deleted). Imports book an order per item, so only the
+/// order code tells that it is the same order.
+fn imported_orders(
+    db: &rusqlite::Connection,
+    account_id: i64,
+) -> Result<HashMap<String, ImportedOrder>, CoreError> {
+    static CODE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b(?:\d{3}|D\d{2})-\d{7}-\d{7}\b").expect("order code"));
+    let mut st = db.prepare(
+        "SELECT IFNULL(counterparty, '') || ' ' || IFNULL(purpose, ''), booking_date, amount_cents
+           FROM transactions
+          WHERE account_id = ?1 AND external_id NOT LIKE 'amazon:%'
+            AND external_id NOT LIKE 'amazon-%'",
+    )?;
+    let mut rows = st.query([account_id])?;
+    let mut out: HashMap<String, ImportedOrder> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (text, date, cents): (String, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let Some(code) = CODE.find(&text) else {
+            continue;
+        };
+        let order = out.entry(code.as_str().to_string()).or_default();
+        order.last_date = order.last_date.clone().max(date);
+        if cents > 0 {
+            order.credits.push(cents);
+        }
+    }
+    Ok(out)
+}
+
+/// The order code in a booking id (`amazon:{code}`, `amazon-refund:{code}:…`).
+fn code_of(id: &str) -> &str {
+    id.split(':').nth(1).unwrap_or_default()
+}
+
 impl Vault {
+    /// The first fetch of a login continues the order account imported from
+    /// another app instead of adding a second one, and orders that account
+    /// already holds are not booked again. The account is recognised by its
+    /// orders: it shares one with this fetch and has an order code on most of
+    /// its bookings (a bank account only mentions some). Several: no guess.
+    /// Returns whether the login's account holds imported orders.
+    fn adopt_imported_orders(
+        &self,
+        connection_id: i64,
+        parsed: &mut Vec<Booking>,
+    ) -> Result<bool, CoreError> {
+        let account_ref = format!("amazon-orders-{connection_id}");
+        let db = self.db()?;
+        let known: bool = db.query_row(
+            // includes soft-deleted rows
+            "SELECT EXISTS(SELECT 1 FROM accounts WHERE connection_id = ?1 AND external_ref = ?2)",
+            rusqlite::params![connection_id, account_ref],
+            |r| r.get(0),
+        )?;
+        if !known {
+            let candidates: Vec<i64> = db
+                .prepare(
+                    "SELECT id FROM accounts a
+                      WHERE (connection_id IS NULL OR external_ref LIKE 'moneymoney-db:%')
+                        AND deleted_ms IS NULL AND archived_unix IS NULL AND IFNULL(iban, '') = ''
+                        AND upper(IFNULL(currency, '')) IN ('', 'EUR')
+                        AND (SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id)
+                            <= 2 * (SELECT COUNT(*) FROM transactions t WHERE t.account_id = a.id
+                                      AND IFNULL(t.counterparty, '') || ' ' || IFNULL(t.purpose, '')
+                                          GLOB '*[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9][0-9]*')",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut hits = Vec::new();
+            for id in candidates {
+                let orders = imported_orders(&db, id)?;
+                if parsed.iter().any(|b| orders.contains_key(code_of(&b.id))) {
+                    hits.push(id);
+                }
+            }
+            if let [only] = hits.as_slice() {
+                db.execute(
+                    "UPDATE accounts SET connection_id = ?1, external_ref = ?2 WHERE id = ?3",
+                    rusqlite::params![connection_id, account_ref, only],
+                )?;
+            }
+        }
+        let Some(account) = order_account(&db, connection_id)? else {
+            return Ok(false);
+        };
+        let orders = imported_orders(&db, account)?;
+        parsed.retain(|b| match orders.get(code_of(&b.id)) {
+            // a refund the import does not have yet is new
+            Some(o) => b.id.starts_with("amazon-refund:") && !o.credits.contains(&b.cents),
+            None => true,
+        });
+        Ok(!orders.is_empty())
+    }
+
+    /// New offsetting entries (ids above `after`) no rule has categorised take
+    /// the category of the account's latest imported one: the user files those
+    /// as a transfer, else each would count as income.
+    fn categorise_contra(&self, connection_id: i64, after: i64) -> Result<(), CoreError> {
+        let db = self.db()?;
+        let Some(account) = order_account(&db, connection_id)? else {
+            return Ok(());
+        };
+        db.execute(
+            "UPDATE transactions SET category_source = 'manual', category_id =
+                    (SELECT category_id FROM transactions
+                      WHERE account_id = ?1 AND id <= ?2 AND purpose LIKE ?3 || '%'
+                        AND category_id IS NOT NULL AND deleted_ms IS NULL
+                      ORDER BY booking_date DESC, id DESC LIMIT 1)
+              WHERE account_id = ?1 AND id > ?2 AND category_source = 'none'
+                AND external_id LIKE 'amazon-%contra:%'
+                AND EXISTS (SELECT 1 FROM transactions
+                             WHERE account_id = ?1 AND id <= ?2 AND purpose LIKE ?3 || '%'
+                               AND category_id IS NOT NULL AND deleted_ms IS NULL)",
+            rusqlite::params![account, after, CONTRA],
+        )?;
+        Ok(())
+    }
+
     /// Order bookings already stored with a different total (e.g. the wrong
     /// 1,32 € read from "€1,329.00" by an older parser) are corrected in place;
     /// `store_fetch` only inserts new ids. The synthetic balance follows.
@@ -996,5 +1255,246 @@ mod tests {
                 .import_amazon_orders(conn, r#"{"orders":[{"code":"","date":"bald"}]}"#.into())
                 .is_err()
         );
+    }
+
+    /// An account as another app's import leaves it: one booking per item plus
+    /// an offsetting one, the order code as the counterparty.
+    fn imported_account(v: &Vault, name: &str, rows: &[(&str, &str, i64)]) -> i64 {
+        let db = v.db().unwrap();
+        let (group, symbol, order) = crate::connectors::group_for(AccountKind::Order);
+        let group = Vault::ensure_group(&db, group, symbol, order).unwrap();
+        db.execute(
+            "INSERT INTO accounts(group_id, external_ref, name, bank_name, iban, currency, kind, sf_symbol, balance_date)
+             VALUES (?2, 'moneymoney-db:' || ?1, ?1, 'Amazon', '', 'EUR', 'order', 'shippingbox', '')",
+            rusqlite::params![name, group],
+        )
+        .unwrap();
+        let id = db.last_insert_rowid();
+        for (i, (counterparty, date, cents)) in rows.iter().enumerate() {
+            db.execute(
+                "INSERT INTO transactions(account_id, external_id, booking_date, value_date, amount_cents, currency, counterparty, purpose)
+                 VALUES (?1, 'mm:' || ?2, ?3, ?3, ?4, 'EUR', ?5, 'Artikel')",
+                rusqlite::params![id, i as i64, date, cents, counterparty],
+            )
+            .unwrap();
+        }
+        id
+    }
+
+    fn capture(orders: &[(&str, &str, &str)]) -> String {
+        let orders: Vec<String> = orders
+            .iter()
+            .map(|(code, total, refund)| {
+                let refund = if refund.is_empty() {
+                    String::new()
+                } else {
+                    format!(r#",{{"label":"Erstattung","value":"{refund}"}}"#)
+                };
+                format!(
+                    r#"{{"code":"{code}","date":"12. März 2026","items":[{{"title":"Kabel"}}],
+                        "rows":[{{"label":"Gesamtsumme","value":"{total}","bold":true}}{refund}]}}"#
+                )
+            })
+            .collect();
+        format!(r#"{{"orders":[{}]}}"#, orders.join(","))
+    }
+
+    fn rows_per_account(v: &Vault) -> Vec<(i64, i64)> {
+        let db = v.db().unwrap();
+        db.prepare(
+            "SELECT a.id, COUNT(t.id) FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id
+              GROUP BY a.id ORDER BY a.id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    const OLD: &str = "302-1111111-1111111";
+    const NEW: &str = "302-2222222-2222222";
+
+    #[test]
+    fn first_fetch_continues_the_imported_order_account() {
+        let (_dir, v, conn) = amazon_vault("girocrab-amazon-adopt");
+        let imported = imported_account(
+            &v,
+            "Meine Bestellungen",
+            &[
+                (OLD, "2026-03-12", -1000),
+                (OLD, "2026-03-12", -500),
+                (OLD, "2026-03-12", 1500),
+            ],
+        );
+        // a bank account that only mentions the order stays as it is
+        let bank = imported_account(
+            &v,
+            "Girokonto",
+            &[
+                (OLD, "2026-03-13", -1500),
+                ("Miete", "2026-03-01", -100),
+                ("Strom", "2026-03-02", -100),
+            ],
+        );
+        let json = capture(&[(OLD, "15,00 €", ""), (NEW, "20,00 €", "")]);
+        // the new order and its offsetting entry
+        for new in [2, 0] {
+            let s = Arc::clone(&v)
+                .import_amazon_orders(conn, json.clone())
+                .unwrap();
+            assert_eq!(s.transactions_imported, new);
+            assert_eq!(rows_per_account(&v), vec![(imported, 5), (bank, 3)]);
+        }
+        let name: String = v
+            .db()
+            .unwrap()
+            .query_row("SELECT name FROM accounts WHERE id = ?1", [imported], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(name, "Meine Bestellungen");
+        // its old orders are not read again either
+        let skip = Arc::clone(&v).amazon_orders_to_skip(conn, 1).unwrap();
+        assert!(skip.contains(&OLD.to_string()) && skip.contains(&NEW.to_string()));
+    }
+
+    #[test]
+    fn new_refund_of_an_imported_order_is_booked_once() {
+        let (_dir, v, conn) = amazon_vault("girocrab-amazon-adopt-refund");
+        let imported = imported_account(
+            &v,
+            "Amazon",
+            &[(OLD, "2026-03-12", -1500), (OLD, "2026-03-12", 1500)],
+        );
+        for _ in 0..2 {
+            Arc::clone(&v)
+                .import_amazon_orders(conn, capture(&[(OLD, "15,00 €", "5,00 €")]))
+                .unwrap();
+            assert_eq!(rows_per_account(&v), vec![(imported, 4)]);
+        }
+    }
+
+    #[test]
+    fn imported_account_is_not_taken_over_without_a_clear_match() {
+        // orders of another Amazon login
+        let (_dir, v, conn) = amazon_vault("girocrab-amazon-adopt-other");
+        let other = imported_account(&v, "Partner", &[(OLD, "2026-03-12", -1500)]);
+        Arc::clone(&v)
+            .import_amazon_orders(conn, capture(&[(NEW, "20,00 €", "")]))
+            .unwrap();
+        assert_eq!(rows_per_account(&v)[0], (other, 1));
+        assert_eq!(rows_per_account(&v).len(), 2);
+        // two accounts with the same order
+        let (_dir, v, conn) = amazon_vault("girocrab-amazon-adopt-two");
+        imported_account(&v, "A", &[(OLD, "2026-03-12", -1500)]);
+        imported_account(&v, "B", &[(OLD, "2026-03-12", -1500)]);
+        Arc::clone(&v)
+            .import_amazon_orders(conn, capture(&[(OLD, "15,00 €", "")]))
+            .unwrap();
+        assert_eq!(rows_per_account(&v).len(), 3);
+    }
+
+    /// New orders keep the imported account's form: a booking per item, the
+    /// rest (shipping, discounts) and an offsetting entry filed like the others.
+    #[test]
+    fn continued_account_gets_one_booking_per_item() {
+        let (_dir, v, conn) = amazon_vault("girocrab-amazon-items");
+        let account = imported_account(
+            &v,
+            "Amazon",
+            &[(OLD, "2026-03-12", -1500), (OLD, "2026-03-12", 1500)],
+        );
+        let category: i64 = {
+            let db = v.db().unwrap();
+            db.execute("INSERT INTO categories(name) VALUES ('Amazon')", [])
+                .unwrap();
+            let category = db.last_insert_rowid();
+            db.execute(
+                "UPDATE transactions SET purpose = 'Amazon contra ' || counterparty, category_id = ?1,
+                        category_source = 'manual' WHERE amount_cents > 0",
+                [category],
+            )
+            .unwrap();
+            category
+        };
+        let order = |price: &str| {
+            format!(
+                r#"{{"orders":[{{"code":"{OLD}","date":"12. März 2026","rows":[{{"label":"Gesamtsumme","value":"15,00 €"}}]}},
+                {{"code":"{NEW}","date":"14. März 2026",
+                "items":[{{"title":"Kabel","price":"5,00 €","qty":2,"asin":"B08XYZ1234"}},{{"title":"Lampe","price":"{price}"}}],
+                "rows":[{{"label":"Gesamtsumme","value":"22,99 €","bold":true}}]}}]}}"#
+            )
+        };
+        let new_rows = || -> Vec<(i64, String, Option<i64>)> {
+            let db = v.db().unwrap();
+            db.prepare(
+                "SELECT amount_cents, purpose, category_id FROM transactions
+                  WHERE account_id = ?1 AND booking_date = '2026-03-14' ORDER BY id",
+            )
+            .unwrap()
+            .query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        for _ in 0..2 {
+            Arc::clone(&v)
+                .import_amazon_orders(conn, order("9,00 €"))
+                .unwrap();
+            let rows = new_rows();
+            let amounts: Vec<i64> = rows.iter().map(|r| r.0).collect();
+            assert_eq!(amounts, vec![-1000, -900, -399, 2299]);
+            assert_eq!(rows[0].1, format!("2× Kabel – Bestellung {NEW}"));
+            assert_eq!(rows[1].1, format!("Lampe – Bestellung {NEW}"));
+            assert_eq!(rows[3].1, format!("Amazon contra {NEW}"));
+            assert_eq!(rows[3].2, Some(category));
+        }
+        let balance: i64 = v
+            .db()
+            .unwrap()
+            .query_row(
+                "SELECT balance_cents FROM accounts WHERE id = ?1",
+                [account],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(balance, 0);
+    }
+
+    /// A price the page does not show: the order stays one booking, still offset.
+    #[test]
+    fn order_without_every_price_stays_one_booking() {
+        let order = |price: &str| Order {
+            code: NEW.into(),
+            date: "14. März 2026".into(),
+            items: vec![
+                Item {
+                    title: "Kabel".into(),
+                    price: "5,00 €".into(),
+                    ..Default::default()
+                },
+                Item {
+                    title: "Lampe".into(),
+                    price: price.into(),
+                    ..Default::default()
+                },
+            ],
+            rows: vec![Row {
+                label: "Gesamtsumme".into(),
+                value: "14,00 €".into(),
+                bold: true,
+            }],
+            cancelled: false,
+        };
+        let cents = |price: &str| -> Vec<i64> {
+            let orders = [order(price)];
+            itemised(&orders, bookings(&orders))
+                .iter()
+                .map(|b| b.cents)
+                .collect()
+        };
+        assert_eq!(cents(""), vec![-1400, 1400]);
+        assert_eq!(cents("9,00 €"), vec![-500, -900, 1400]);
     }
 }

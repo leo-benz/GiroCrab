@@ -1120,6 +1120,10 @@ struct MainSplitView: View {
             RecurringSheet()
                 .environment(model)
         }
+        .capturableSheet(isPresented: $model.showAmazonLinks) {
+            AmazonLinksSheet()
+                .environment(model)
+        }
         .capturableSheet(isPresented: $model.showDuplicatesSheet) {
             DuplicatesSheet()
                 .environment(model)
@@ -1207,6 +1211,7 @@ struct MainSplitView: View {
             let next = model.afterWebLoginDismiss
             model.afterWebLoginDismiss = nil
             next?()
+            if next == nil { model.openAmazonLinksIfDue() }
         }) { c in
             WebLoginContent(connection: c)
                 // "Alle Konten abrufen": where the batch stands, and a way to end it from here

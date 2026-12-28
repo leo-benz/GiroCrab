@@ -25,6 +25,7 @@ extension AppModel {
             }
             toast = String(localized: "\(c.displayName): \(s.transactionsImported) neue Buchungen, \(s.transactionsCategorized) kategorisiert")
             reloadAll()
+            amazonLinksDue = true
             return true
         } catch {
             AppModel.debugLog("amazon import failed: \(describe(error))")
@@ -83,7 +84,9 @@ private enum AmazonScripts {
       // product link of the title (".../dp/<ASIN>"): kept apart from the title text (#354)
       const link = it.querySelector('a[href*="/dp/"]') || (grid || it).querySelector('a[href*="/dp/"]');
       const am = link ? /\\/dp\\/([A-Z0-9]{10})(?:[/?#]|$)/.exec(link.getAttribute("href") || "") : null;
-      if (title) items.push({title: title, qty: qm ? parseInt(qm[0], 10) : 1, asin: am ? am[1] : ""});
+      // price of one piece: Amazon writes it twice (screen reader + visible), the first amount counts
+      const pm = /(?:[€$£]\\s*)?\\d[\\d.,]*(?:\\s*(?:€|EUR))?/.exec(txt((grid || it).querySelector('[data-component="unitPrice"]')));
+      if (title) items.push({title: title, qty: qm ? parseInt(qm[0], 10) : 1, asin: am ? am[1] : "", price: pm ? pm[0] : ""});
     });
     const rows = [];
     root.querySelectorAll(".od-line-item-row").forEach(function(row) {
@@ -94,6 +97,73 @@ private enum AmazonScripts {
     const all = txt(root);
     const cancelled = /wurde storniert|order was cancelled|Bestellung storniert/i.test(all) && !rows.some(function(x) { return /gesamtsumme|grand total/i.test(x.label); });
     return JSON.stringify({code: code, date: date, items: items, rows: rows, cancelled: cancelled});
+    """
+
+    /// args: since (year). Which charge pays which order, newest first back to that year:
+    /// {"payments":[…]} as `amazon_orders::Payment` understands them. Amazon serves the list as
+    /// page data (`__NEXT_DATA__`) or as a form with one block per day.
+    static let payments = """
+    const path = "/cpe/yourpayments/transactions";
+    const re = new RegExp("\(codeRegex)", "g");
+    const txt = function(n) { return n ? (n.textContent || "").replace(/\\s+/g, " ").trim() : ""; };
+    const out = [];
+    const year = function(s) { const m = /\\b(20\\d\\d)\\b/.exec(s || ""); return m ? parseInt(m[1], 10) : 9999; };
+    const done = function() { return out.length > 0 && year(out[out.length - 1].date) < since; };
+    const addData = function(list) {
+      (list || []).forEach(function(t) {
+        const codes = JSON.stringify((t.orderData || []).map(function(o) { return o.orderDisplayString || ""; })).match(re) || [];
+        const method = (t.paymentMethodDisplayStringData || {}).paymentMethodName || "";
+        out.push({date: t.formattedDate || "", amount: t.formattedAmount || "", orders: codes, method: method});
+      });
+    };
+    let r = await fetch(path, {credentials: "same-origin"});
+    let html = await r.text();
+    if (/ap\\/signin|name="signIn"/.test(r.url + html.slice(0, 20000))) return JSON.stringify({error: "login"});
+    let doc = new DOMParser().parseFromString(html, "text/html");
+    const data = doc.querySelector("script#__NEXT_DATA__");
+    if (data) {
+      const props = JSON.parse(data.textContent).props.pageProps;
+      const state = props.state.transactionResponseState;
+      addData(state.visibleTransactionResponse.transactionList);
+      let key = state.hasMore ? state.lastEvaluatedPageKey : null;
+      for (let page = 0; page < 300 && key && !done(); page++) {
+        r = await fetch("/payments-portal/data/iris/live/v1/data/manage/get-transactions", {
+          method: "POST", credentials: "same-origin",
+          headers: {"Accept": "application/json", "Content-Type": "application/json", "x-amzn-upx-token": props.token},
+          body: JSON.stringify({type: "GetTransactions", locale: props.request.locale, exclusiveStartKey: key,
+                                widgetName: props.request.widgetName || "ViewTransactions"})
+        });
+        if (!r.ok) break;
+        const answer = (await r.json()).displayResponse || {};
+        const list = answer.transactionsList || [];
+        addData(list);
+        key = list.length ? answer.lastEvaluatedKey : null;
+      }
+      return JSON.stringify({payments: out});
+    }
+    for (let page = 0; page < 300; page++) {
+      doc.querySelectorAll("div.apx-transaction-date-container").forEach(function(day) {
+        const block = day.nextElementSibling;
+        if (!block) return;
+        block.querySelectorAll("div.apx-transactions-line-item-component-container").forEach(function(line) {
+          const all = txt(line);
+          const amount = txt(line.querySelector("span.a-size-base-plus"));
+          if (all) out.push({date: txt(day), amount: amount, orders: all.match(re) || [], method: txt(line.querySelector("span.a-size-base"))});
+        });
+      });
+      const state = doc.querySelector('input[name="ppw-widgetState"]');
+      const next = doc.querySelector('input[name^="ppw-widgetEvent:DefaultNextPageNavigationEvent"]');
+      if (!state || !next || done()) break;
+      const ie = doc.querySelector('input[name="ie"]');
+      const body = new URLSearchParams();
+      body.set("ppw-widgetState", state.value);
+      body.set("ie", ie ? ie.value : "UTF-8");
+      body.set(next.name, "");
+      r = await fetch(path, {method: "POST", credentials: "same-origin", body: body});
+      if (!r.ok) break;
+      doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    }
+    return JSON.stringify({payments: out});
     """
 }
 
@@ -219,6 +289,8 @@ enum AmazonFetchProgress: Equatable {
     case orderDetails(index: Int, total: Int, year: Int?, skipped: Int)
     /// Every order found was already known (#1035): nothing to read.
     case allKnown(skipped: Int)
+    /// Reading which charge pays which order.
+    case payments
 
     /// Short text for the header line (and VoiceOver).
     var caption: String {
@@ -226,6 +298,7 @@ enum AmazonFetchProgress: Equatable {
         case let .orderLists(year, _, _, _): String(localized: "Bestellliste \(String(year)) …")
         case let .orderDetails(index, total, _, _): String(localized: "Bestellung \(index + 1) von \(total) …")
         case .allKnown: String(localized: "Keine neuen Bestellungen")
+        case .payments: String(localized: "Zahlungen werden gelesen")
         }
     }
 
@@ -234,6 +307,7 @@ enum AmazonFetchProgress: Equatable {
         case let .orderLists(year, _, _, _): String(localized: "Jahr \(String(year))")
         case let .orderDetails(index, total, _, _): String(localized: "Bestellung \(index + 1) von \(total)")
         case .allKnown: String(localized: "Keine neuen Bestellungen")
+        case .payments: String(localized: "Zahlungen werden gelesen")
         }
     }
 
@@ -250,6 +324,8 @@ enum AmazonFetchProgress: Equatable {
             return "\(step) · " + String(localized: "\(skipped) bereits übernommen")
         case let .allKnown(skipped):
             return String(localized: "\(skipped) bereits übernommen")
+        case .payments:
+            return String(localized: "Welche Abbuchung gehört zu welcher Bestellung?")
         }
     }
 
@@ -258,7 +334,7 @@ enum AmazonFetchProgress: Equatable {
         let (done, all) = switch self {
         case let .orderLists(_, index, count, _): (index, count)
         case let .orderDetails(index, total, _, _): (index, total)
-        case .allKnown: (1, 1)
+        case .allKnown, .payments: (1, 1)
         }
         guard all > 0 else { return 0 }
         return min(max(Double(done) / Double(all), 0), 1)
@@ -471,7 +547,18 @@ struct AmazonWebSheet: View {
             progress = .orderDetails(index: i, total: toRead.count, year: yearOf[code], skipped: skipped)
             orders.append(try await run(AmazonScripts.orderDetails, ["code": code]))
         }
-        let data = try JSONSerialization.data(withJSONObject: ["orders": orders])
+        progress = .payments
+        // the orders count without it: a page Amazon changed must not lose them
+        var payments: Any = [Any]()
+        do {
+            payments = try await run(AmazonScripts.payments, ["since": thisYear - years + 1])["payments"] ?? payments
+        } catch AmazonError.loggedOut {
+            throw AmazonError.loggedOut
+        } catch {
+            try Task.checkCancellation()
+            AppModel.debugLog("amazon payment history not read")
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["orders": orders, "payments": payments])
         return String(decoding: data, as: UTF8.self)
     }
 }

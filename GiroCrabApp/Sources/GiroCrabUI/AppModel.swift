@@ -490,6 +490,14 @@ public final class AppModel {
     @ObservationIgnored var pendingSubscriptionReload: Set<Int64>?
     @ObservationIgnored var reloadsAllSubscriptionAccounts = false
     var showDuplicatesSheet = false
+    var showAmazonLinks = false
+    /// Amazon charges and their orders; nil while loading.
+    var amazonLinkPlan: AmazonLinkPlan?
+    /// Vault the plan was loaded from (actions refuse any other).
+    var amazonLinksPin: VaultPin?
+    var amazonLinksBusy = false
+    /// Orders were fetched: offer the matches once the login window is gone.
+    @ObservationIgnored var amazonLinksDue = false
     /// Pairs offered in "Mögliche Duplikate …" (bank booking vs. imported MoneyMoney row).
     var possibleDuplicates: [PossibleDuplicate] = []
     /// Vault the shown pairs were loaded from (actions refuse any other).
@@ -1621,6 +1629,8 @@ public final class AppModel {
             openRuleEditor()
         case "duplicates":
             openDuplicates()
+        case "amazon-links":
+            openAmazonLinks()
         case "rule-edit":
             // a rule opened in the editor (#179 pattern field)
             openRuleEditor(draft: rules.first)
@@ -1852,6 +1862,7 @@ public final class AppModel {
         cancelPsd2Enrollment()
         // pairs of the previous vault must not stay on screen
         closeDuplicates()
+        closeAmazonLinks()
         applyDemoLogos(v)
         vault = v
         accountsLoaded = false
@@ -1918,6 +1929,7 @@ public final class AppModel {
             cancelPsd2Enrollment()
             // pairs of the own vault must not stay on screen over the demo
             closeDuplicates()
+            closeAmazonLinks()
             applyDemoLogos(v)
             vault = v
             accountsLoaded = false
@@ -2477,6 +2489,7 @@ public final class AppModel {
             pendingDayJump = nil // the other vault's list can have the same filter
             // pairs of the previous vault (demo ↔ own) must not stay on screen
             closeDuplicates()
+            closeAmazonLinks()
             // their bookings are the previous vault's: a confirmation must not write them here
             newCategoryRequest = nil
             splitCategoryRequest = nil
@@ -2598,6 +2611,7 @@ public final class AppModel {
         enableBankingUploadGate = EnableBankingUploadGate()
         enableBankingLoginConflicts = []
         closeDuplicates()
+        closeAmazonLinks()
         scopeLoadTask?.cancel()
         categoryRefreshTask?.cancel()
         dashboardTask?.cancel()

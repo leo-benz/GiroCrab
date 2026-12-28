@@ -2807,6 +2807,11 @@ fn english(de: &str) -> Option<&'static str> {
         "Ungültiger Zeitraum." => "Invalid period.",
         "Das Budget muss größer als 0 sein." => "The budget must be greater than 0.",
         "Der Betrag ist zu groß." => "The amount is too large.",
+        "Die Amazon-Zuordnung ist nicht lesbar." => "The Amazon links cannot be read.",
+        "Rest der Bestellung" => "Rest of the order",
+        "Diese Abbuchung lässt sich der Bestellung nicht zuordnen." => {
+            "This charge cannot be linked to the order."
+        }
         "Der Budgetplan ist nicht lesbar." => "The budget plan cannot be read.",
         "Es ist kein Budgetplan eingerichtet." => "No budget plan has been set up.",
         "Wählen Sie mindestens ein Konto." => "Choose at least one account.",

@@ -6182,6 +6182,28 @@
         }
       }
     },
+    "Amazon-Abbuchungen zuordnen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link Amazon charges"
+          }
+        }
+      }
+    },
+    "Amazon-Abbuchungen zuordnen …" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link Amazon Charges …"
+          }
+        }
+      }
+    },
     "Amazon-Abruf fehlgeschlagen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14575,6 +14597,17 @@
         }
       }
     },
+    "Die Abbuchung wird nach den Artikeln der Bestellung aufgeteilt und bekommt deren Kategorien. Die Artikel im Bestellkonto werden dafür neutral, damit nichts doppelt zählt. Neue eindeutige Abbuchungen ordnet GiroCrab danach bei jedem Abruf selbst zu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The charge is split by the items of the order and takes their categories. The items in the order account become neutral in return, so nothing counts twice. After that, GiroCrab links new unique charges itself with every sync."
+          }
+        }
+      }
+    },
     "Die Advanzia-API hat den Abruf abgelehnt. Bitte erneut anmelden oder den Abruf wiederholen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15605,6 +15638,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The webpage says:"
+          }
+        }
+      }
+    },
+    "Die Zahlungsübersicht von Amazon ist noch nicht gelesen. Bis dahin entscheiden Betrag und Datum." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amazon's payment history has not been read yet. Until then, amount and date decide."
           }
         }
       }
@@ -17554,6 +17598,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show"
+          }
+        }
+      }
+    },
+    "Eindeutig (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unique (%lld)"
           }
         }
       }
@@ -26869,6 +26924,17 @@
         }
       }
     },
+    "Keine passende Bestellung gefunden." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching order found."
+          }
+        }
+      }
+    },
     "Keine passenden Buchungen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29645,6 +29711,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deletes the vault, key, settings and caches on this device and starts over. This cannot be undone."
+          }
+        }
+      }
+    },
+    "Lösen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink"
           }
         }
       }
@@ -34164,6 +34241,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Due"
+          }
+        }
+      }
+    },
+    "Offen (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open (%lld)"
           }
         }
       }
@@ -44505,6 +44593,17 @@
         }
       }
     },
+    "Welche Abbuchung gehört zu welcher Bestellung?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which charge belongs to which order?"
+          }
+        }
+      }
+    },
     "Welche FinTS-Registrierung soll GiroCrab verwenden?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45557,6 +45656,17 @@
         }
       }
     },
+    "Zahlungen werden gelesen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading payments"
+          }
+        }
+      }
+    },
     "Zahlungen, die bei der Bank bereits beauftragt, aber noch nicht gebucht sind." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46306,6 +46416,17 @@
         }
       }
     },
+    "Zugeordnet (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linked (%lld)"
+          }
+        }
+      }
+    },
     "Zugeordnet wird nach Datum, die älteste Buchung zuerst. Reicht der offene Betrag nicht für alle, bleiben die übrigen offen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46347,6 +46468,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allocated: %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Zugeordnete anzeigen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show linked charges"
           }
         }
       }
@@ -46474,6 +46606,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Drag to move"
+          }
+        }
+      }
+    },
+    "Zuordnen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link"
+          }
+        }
+      }
+    },
+    "Zuordnen (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link (%lld)"
           }
         }
       }

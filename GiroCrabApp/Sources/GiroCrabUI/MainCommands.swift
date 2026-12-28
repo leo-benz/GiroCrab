@@ -73,6 +73,10 @@ struct FileCommands: Commands {
                 .disabled(!model.isUnlocked)
             Button("Mögliche Duplikate …") { model.openDuplicates() }
                 .disabled(!model.isUnlocked)
+            if model.connections.contains(where: { $0.connector == .amazonOrders }) {
+                Button("Amazon-Abbuchungen zuordnen …") { model.openAmazonLinks() }
+                    .disabled(!model.isUnlocked)
+            }
         }
     }
 }
