@@ -470,11 +470,17 @@ impl Vault {
             let orders = capture.as_ref().map_or(&[][..], |c| &c.orders);
             let mut parsed = bookings(orders);
             // every order found was already known and skipped (#1035): nothing new
-            if parsed.is_empty() && !capture.as_ref().is_some_and(|c| c.orders.is_empty()) {
+            // or read again only for its items, a cancelled one is no booking
+            let nothing = !orders.iter().any(|o| o.cancelled && !o.items.is_empty());
+            if parsed.is_empty()
+                && nothing
+                && !capture.as_ref().is_some_and(|c| c.orders.is_empty())
+            {
                 return Err(CoreError::InvalidInput {
                     message: tr("Keine Bestellungen erkannt.").into(),
                 });
             }
+            self.free_imported_items(connection_id)?;
             let per_item = self.adopt_imported_orders(connection_id, &mut parsed)?;
             if per_item {
                 parsed = itemised(orders, parsed);
@@ -482,7 +488,7 @@ impl Vault {
             self.heal_amazon_amounts(connection_id, &mut parsed)?;
             if let Some(c) = &capture {
                 let kept = if per_item { &[][..] } else { orders };
-                super::amazon_links::remember(&*self.db()?, kept, &c.payments)?;
+                super::amazon_links::remember(&*self.db()?, kept, orders, &c.payments)?;
             }
             let before: i64 =
                 self.db()?
@@ -503,6 +509,7 @@ impl Vault {
     /// Codes of this login's orders whose booking is older than `reread_days`
     /// (#1035): the fetch skips their detail pages. Younger ones are read again,
     /// refunds and cancellations appear there later. `0` skips nothing ("Immer").
+    /// An imported order that lacks items is read once more, whatever its age.
     pub fn amazon_orders_to_skip(
         self: Arc<Self>,
         connection_id: i64,
@@ -519,10 +526,23 @@ impl Vault {
         let cutoff = iso(cutoff);
         let mut codes = known_orders_before(&db, connection_id, &cutoff)?;
         if let Some(account) = order_account(&db, connection_id)? {
+            let mut incomplete = super::amazon_links::incomplete_orders(&db)?;
+            let sql = format!(
+                "SELECT substr(external_id, instr(external_id, ':') + 1) FROM transactions
+                  WHERE {TAKEN_OVER}"
+            );
+            let mut st = db.prepare(&sql)?;
+            let taken = st.query_map(rusqlite::params![account, CONTRA], |r| {
+                r.get::<_, String>(0)
+            })?;
+            for id in taken {
+                // `{code}` or `{code}:{refund}`
+                incomplete.extend(id?.split(':').next().map(str::to_string));
+            }
             codes.extend(
                 imported_orders(&db, account)?
                     .into_iter()
-                    .filter(|(_, o)| o.last_date < cutoff)
+                    .filter(|(code, o)| o.last_date < cutoff && !incomplete.contains(code))
                     .map(|(code, _)| code),
             );
         }
@@ -556,6 +576,11 @@ fn known_orders_before(
     Ok(codes)
 }
 
+/// Imported items of account `?1` that an older version took for a new offset (`?2`) of the
+/// same day and amount: they got its id, and the offset was not booked.
+const TAKEN_OVER: &str = "account_id = ?1 AND import_fp != '' AND deleted_ms IS NULL
+    AND external_id LIKE 'amazon-%contra:%' AND purpose NOT LIKE ?2 || '%'";
+
 /// The live order account of an Amazon login.
 fn order_account(db: &rusqlite::Connection, connection_id: i64) -> Result<Option<i64>, CoreError> {
     Ok(db
@@ -573,6 +598,8 @@ struct ImportedOrder {
     last_date: String,
     /// Amounts of its credit bookings (refunds, but also offsetting entries).
     credits: Vec<i64>,
+    /// What came back in all: Amazon's page can show the sum of several refunds.
+    refunded: i64,
 }
 
 /// Order code -> its bookings that did not come from this connector (deleted
@@ -601,6 +628,9 @@ fn imported_orders(
         order.last_date = order.last_date.clone().max(date);
         if cents > 0 {
             order.credits.push(cents);
+            if text.contains("Refund for order") {
+                order.refunded += cents;
+            }
         }
     }
     Ok(out)
@@ -665,10 +695,29 @@ impl Vault {
         let orders = imported_orders(&db, account)?;
         parsed.retain(|b| match orders.get(code_of(&b.id)) {
             // a refund the import does not have yet is new
-            Some(o) => b.id.starts_with("amazon-refund:") && !o.credits.contains(&b.cents),
+            Some(o) => {
+                b.id.starts_with("amazon-refund:")
+                    && !o.credits.contains(&b.cents)
+                    && o.refunded < b.cents
+            }
             None => true,
         });
         Ok(!orders.is_empty())
+    }
+
+    /// Gives imported items an id of their own again: the fetch then books the offset.
+    fn free_imported_items(&self, connection_id: i64) -> Result<(), CoreError> {
+        let db = self.db()?;
+        if let Some(account) = order_account(&db, connection_id)? {
+            db.execute(
+                &format!(
+                    "UPDATE transactions SET external_id = 'mm-' || import_fp || '-r' || id
+                      WHERE {TAKEN_OVER}"
+                ),
+                rusqlite::params![account, CONTRA],
+            )?;
+        }
+        Ok(())
     }
 
     /// New offsetting entries (ids above `after`) no rule has categorised take

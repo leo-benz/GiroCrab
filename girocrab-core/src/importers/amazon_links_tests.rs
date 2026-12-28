@@ -128,7 +128,7 @@ impl Fx {
             orders: orders.iter().map(|o| o.to_string()).collect(),
             method: "Visa".into(),
         };
-        remember(&self.v.db().unwrap(), &[], &[payment]).unwrap();
+        remember(&self.v.db().unwrap(), &[], &[], &[payment]).unwrap();
     }
 
     fn cat(&self, id: i64) -> Option<i64> {
@@ -553,7 +553,11 @@ fn a_refund_takes_the_category_of_its_offset_and_a_missing_item_is_the_rest() {
     let parts = f.parts(charge);
     assert_eq!(
         parts.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
-        vec![(Some(f.sport), -379), (Some(f.home), -3146), (None, -744)]
+        vec![
+            (Some(f.sport), -379),
+            (Some(f.home), -3146),
+            (Some(f.sport), -744)
+        ]
     );
     assert_eq!(f.cat(back), Some(f.sport));
     assert_eq!([f.cat(refund), f.cat(offset)], [Some(f.transfer); 2]);
@@ -580,4 +584,327 @@ fn a_refund_without_a_known_category_keeps_its_own() {
     assert_eq!(f.v.apply_amazon_links(vec![back]).unwrap(), 1);
     assert_eq!([f.cat(back), f.cat(row)], [Some(f.transfer); 2]);
     assert!(f.note(back).contains(A));
+}
+
+impl Fx {
+    /// A fetch that reads the page of `code` and shows these items.
+    fn read(&self, code: &str, items: &[(&str, &str)]) {
+        let order = Order {
+            code: code.into(),
+            date: "8. Juni 2026".into(),
+            items: items
+                .iter()
+                .map(|(title, price)| Item {
+                    title: title.to_string(),
+                    price: price.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        remember(&self.v.db().unwrap(), &[], &[order], &[]).unwrap();
+    }
+
+    /// An import that only has the refund of an order, twice as such imports do.
+    fn refund_only(&self, cents: i64) {
+        for date in ["2026-06-08", "2026-06-20"] {
+            let add = |cents: i64, purpose: String| {
+                self.add(self.orders, date, cents, A, &purpose, Some(self.transfer))
+            };
+            add(cents, format!("Refund for order {A}"));
+            add(-cents, format!("Amazon contra refund for order {A}"));
+        }
+    }
+
+    fn file(&self, id: i64, category: Option<i64>) {
+        let db = self.v.db().unwrap();
+        crate::vault::bookings::write_manual_category(&db, id, category).unwrap();
+    }
+
+    fn skipped(&self) -> Vec<String> {
+        Arc::clone(&self.v)
+            .amazon_orders_to_skip(self.conn, 1)
+            .unwrap()
+    }
+
+    /// Both imported long ago: only their items decide whether they are read again.
+    fn age(&self) {
+        let db = self.v.db().unwrap();
+        db.execute(
+            "UPDATE transactions SET booking_date = '2020' || substr(booking_date, 5)",
+            [],
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn an_imported_order_without_its_items_is_read_once_more() {
+    let f = fx();
+    f.refund_only(1350);
+    f.order(B, "2026-06-08", &[("Kabel", -1000, f.sport)]);
+    f.age();
+    assert_eq!(f.skipped(), vec![B.to_string()]);
+    // Amazon does not show it either: not asked for again
+    f.read(A, &[]);
+    assert_eq!(f.skipped().len(), 2);
+}
+
+/// Charged and paid back, and nobody knows the category: neither side is spending or income.
+#[test]
+fn a_purchase_that_came_back_in_full_is_neutral_and_gets_its_title_later() {
+    let f = fx();
+    f.refund_only(1350);
+    f.paid("08.06.2026", "-13,50 €", &[A]);
+    let charge = f.charge("2026-06-08", -1350);
+    let before = f.sums();
+    assert_eq!(f.v.apply_amazon_links(vec![charge]).unwrap(), 1);
+    assert_eq!(f.cat(charge), Some(f.transfer));
+    assert_eq!(f.sums(), before);
+    assert_eq!(f.note(charge), format!("Bestellung {A}"));
+    f.read(A, &[("Strampler", "13,50 €")]);
+    assert_eq!(f.note(charge), format!("Strampler – Bestellung {A}"));
+    assert_eq!(f.cat(charge), Some(f.transfer));
+}
+
+/// The state an earlier version left: linked, but without a category.
+#[test]
+fn a_linked_charge_without_a_category_is_filed_by_the_next_fetch() {
+    let f = fx();
+    f.refund_only(1350);
+    f.paid("08.06.2026", "-13,50 €", &[A]);
+    let charge = f.charge("2026-06-08", -1350);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    f.file(charge, None);
+    f.read(A, &[]);
+    assert_eq!(f.cat(charge), Some(f.transfer));
+    // a category the user gives it stays
+    f.file(charge, Some(f.sport));
+    f.read(A, &[("Strampler", "13,50 €")]);
+    assert_eq!(f.cat(charge), Some(f.sport));
+}
+
+#[test]
+fn a_missing_item_replaces_the_amount_without_a_name() {
+    let f = fx();
+    let rest = "Difference (shipping costs, coupon etc.)";
+    f.order(
+        A,
+        "2026-06-08",
+        &[("Halter", -1797, f.sport), (rest, -49650, f.home)],
+    );
+    let charge = f.charge("2026-06-08", -51447);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    let before = f.sums();
+    f.read(A, &[("Halter", "17,97 €"), ("Ladestation", "490,00 €")]);
+    let expected = |home: i64| {
+        vec![
+            (Some(f.sport), -1797, "Halter".to_string()),
+            (Some(home), -49000, "Ladestation".to_string()),
+            (Some(home), -650, rest.to_string()),
+        ]
+    };
+    assert_eq!(f.parts(charge), expected(f.home));
+    assert_eq!(f.sums(), before);
+    assert!(f.note(charge).starts_with("Halter; Ladestation"));
+    // reading it again changes nothing
+    f.read(A, &[("Halter", "17,97 €"), ("Ladestation", "490,00 €")]);
+    assert_eq!(f.parts(charge), expected(f.home));
+}
+
+/// Only shipping is missing, or Amazon shows other prices: no item is made up.
+#[test]
+fn an_amount_that_is_no_item_keeps_its_name() {
+    for items in [
+        &[("Kabel", "10,00 €")][..],
+        &[("Cable", "9,00 €"), ("Lamp", "3,99 €")][..],
+    ] {
+        let f = fx();
+        let rest = "Difference (shipping costs, coupon etc.)";
+        f.order(
+            A,
+            "2026-06-08",
+            &[("Kabel", -1000, f.sport), (rest, -399, f.home)],
+        );
+        let charge = f.charge("2026-06-08", -1399);
+        f.v.apply_amazon_links(vec![charge]).unwrap();
+        let before = f.parts(charge);
+        f.read(A, items);
+        assert_eq!(f.parts(charge), before);
+    }
+}
+
+#[test]
+fn a_split_the_user_changed_stays_when_items_arrive() {
+    let f = fx();
+    let rest = "Difference (shipping costs, coupon etc.)";
+    f.order(
+        A,
+        "2026-06-08",
+        &[("Kabel", -1000, f.sport), (rest, -4000, f.home)],
+    );
+    let charge = f.charge("2026-06-08", -5000);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    f.v.set_transaction_splits(charge, vec![]).unwrap();
+    f.file(charge, Some(f.sport));
+    f.read(
+        A,
+        &[
+            ("Kabel", "10,00 €"),
+            ("Lampe", "20,00 €"),
+            ("Uhr", "20,00 €"),
+        ],
+    );
+    assert_eq!((f.parts(charge), f.cat(charge)), (vec![], Some(f.sport)));
+}
+
+/// Banks name a marketplace seller "AMZ*Seller".
+#[test]
+fn a_refund_by_a_marketplace_seller_is_found() {
+    let f = fx();
+    f.refund_only(1350);
+    f.paid("20.06.2026", "+13,50 €", &[A]);
+    let back = f.add(f.giro, "2026-06-21", 1350, "AMZ*Händler LU", "", None);
+    assert_eq!(f.v.apply_amazon_links(vec![back]).unwrap(), 1);
+    assert_eq!(f.cat(back), Some(f.transfer));
+}
+
+/// A cancelled order read only for its items is a normal fetch and books nothing.
+#[test]
+fn a_cancelled_order_only_adds_its_title() {
+    let f = fx();
+    f.refund_only(1350);
+    f.paid("08.06.2026", "-13,50 €", &[A]);
+    let charge = f.charge("2026-06-08", -1350);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    let json = format!(
+        r#"{{"orders":[{{"code":"{A}","date":"8. Juni 2026","cancelled":true,"items":[{{"title":"Strampler"}}]}}]}}"#
+    );
+    let summary = Arc::clone(&f.v).import_amazon_orders(f.conn, json).unwrap();
+    assert_eq!(summary.transactions_imported, 0);
+    assert_eq!(f.note(charge), format!("Strampler – Bestellung {A}"));
+}
+
+/// A category deleted since the link was made must not stop the fetch, nor come back.
+#[test]
+fn a_category_deleted_after_linking_does_not_stop_the_fetch() {
+    let f = fx();
+    let items = f.order(A, "2026-06-08", &[("Kabel", -1000, f.home)]);
+    let charge = f.charge("2026-06-08", -1000);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(f.cat(charge), Some(f.home));
+    f.v.delete_category(f.home).unwrap();
+    f.paid("08.06.2026", "-10,00 €", &[A]);
+    assert_eq!(f.cat(charge), None);
+    // filed anew by the user: stays
+    f.file(charge, Some(f.sport));
+    f.paid("08.06.2026", "-10,00 €", &[A]);
+    assert_eq!(f.cat(charge), Some(f.sport));
+    f.v.unlink_amazon_charge(charge).unwrap();
+    assert_eq!(f.cat(items[0]), None);
+}
+
+#[test]
+fn a_split_charge_loses_only_the_deleted_category() {
+    let f = fx();
+    f.order(
+        A,
+        "2026-06-08",
+        &[("Kabel", -1000, f.home), ("Lampe", -2000, f.sport)],
+    );
+    let charge = f.charge("2026-06-08", -3000);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    f.v.delete_category(f.home).unwrap();
+    f.paid("08.06.2026", "-30,00 €", &[A]);
+    let categories: Vec<_> = f.parts(charge).into_iter().map(|p| p.0).collect();
+    assert_eq!(categories, [None, Some(f.sport)]);
+}
+
+/// The import has the refund twice, the card once: still one refund, and nothing counts double.
+#[test]
+fn a_refund_imported_twice_is_linked() {
+    let f = fx();
+    let add = |date: &str, cents: i64, text: &str, category: i64| {
+        let purpose = format!("{text} {A}");
+        f.add(f.orders, date, cents, A, &purpose, Some(category))
+    };
+    add("2026-06-02", 64999, "Refund for order", f.transfer);
+    let contra = "Amazon contra refund for order";
+    add("2026-06-02", -64999, contra, f.home);
+    add("2026-06-27", 64999, "Refund for order", f.home);
+    add("2026-06-27", -64999, contra, f.transfer);
+    f.paid("08.06.2026", "-649,99 €", &[A]);
+    let charge = f.charge("2026-06-08", -64999);
+    let back = f.add(f.giro, "2026-06-27", 64999, "AMZ*Händler LU", "", None);
+    assert_eq!(f.v.apply_amazon_links(vec![charge, back]).unwrap(), 2);
+    assert_eq!((f.cat(charge), f.cat(back)), (Some(f.home), Some(f.home)));
+    assert!(f.sums().iter().all(|s| *s == 0), "{:?}", f.sums());
+}
+
+/// The offset of a new refund has the amount and day of the item that came back.
+#[test]
+fn a_new_refund_never_takes_over_an_imported_item() {
+    let f = fx();
+    let item = f.order(
+        A,
+        "2026-06-08",
+        &[("Gürtel", -999, f.sport), ("Kabel", -1099, f.home)],
+    )[0];
+    let set = |sql: &str| f.v.db().unwrap().execute(sql, [item]).unwrap();
+    set("UPDATE transactions SET external_id = 'mm-fp-0', import_fp = 'fp' WHERE id = ?1");
+    f.paid("08.06.2026", "-20,98 €", &[A]);
+    f.paid("12.06.2026", "+9,99 €", &[A]);
+    let charge = f.charge("2026-06-08", -2098);
+    let back = f.charge("2026-06-12", 999);
+    f.v.apply_amazon_links(vec![charge, back]).unwrap();
+    let before = f.sums();
+    let json = format!(
+        r#"{{"orders":[{{"code":"{A}","date":"8. Juni 2026","rows":[{{"label":"Gesamtsumme","value":"20,98 €"}},{{"label":"Summe der Erstattung","value":"9,99 €"}}],"items":[{{"title":"Gürtel","price":"9,99 €"}},{{"title":"Kabel","price":"10,99 €"}}]}}]}}"#
+    );
+    let fetch = || Arc::clone(&f.v).import_amazon_orders(f.conn, json.clone());
+    assert_eq!(fetch().unwrap().transactions_imported, 2);
+    assert_eq!(f.sums(), before);
+    // an older version gave the item the id of the offset: the next fetch sorts it out
+    set("DELETE FROM transactions WHERE external_id LIKE 'amazon-refund-contra:%' AND id <> ?1");
+    set(&format!(
+        "UPDATE transactions SET external_id = 'amazon-refund-contra:{A}:999' WHERE id = ?1"
+    ));
+    f.age();
+    assert!(!f.skipped().contains(&A.to_string()));
+    assert_eq!(fetch().unwrap().transactions_imported, 1);
+    assert!(f.skipped().contains(&A.to_string()));
+    assert_eq!(f.sums(), before);
+}
+
+/// The import has only the refund of an order, with the category on its offset.
+#[test]
+fn a_category_on_the_offset_of_a_refund_counts_once() {
+    let f = fx();
+    let add = |cents: i64, text: &str, category: i64| {
+        let purpose = format!("{text} {A}");
+        f.add(f.orders, "2026-06-08", cents, A, &purpose, Some(category))
+    };
+    add(599, "Refund for order", f.transfer);
+    let contra = add(-599, "Amazon contra refund for order", f.home);
+    f.paid("08.06.2026", "-5,99 €", &[A]);
+    let once = [-599, 0, 0];
+    let charge = f.charge("2026-06-08", -599);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(
+        (f.cat(charge), f.cat(contra)),
+        (Some(f.home), Some(f.transfer))
+    );
+    assert_eq!(f.sums(), once);
+    // linked by an older version, which left the offset alone
+    let old = r#"UPDATE settings SET value = json_remove(value, '$.categories') WHERE key = ?1"#;
+    f.v.db().unwrap().execute(old, [STATE_KEY]).unwrap();
+    f.file(contra, Some(f.home));
+    let db = f.v.db().unwrap();
+    let mut state = load(&db).unwrap();
+    state.auto = true;
+    store(&db, &state).unwrap();
+    after_fetch(&db).unwrap();
+    drop(db);
+    assert_eq!(f.cat(contra), Some(f.transfer));
+    assert_eq!(f.sums(), once);
 }

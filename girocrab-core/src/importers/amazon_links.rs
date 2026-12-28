@@ -17,7 +17,7 @@ use regex::Regex;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use super::amazon_orders::{CONTRA, Order, Payment, parse_date, price_cents};
+use super::amazon_orders::{CONTRA, Item, Order, Payment, parse_date, price_cents};
 use crate::error::{CoreError, CoreResult};
 use crate::i18n::tr;
 use crate::models::{CategoryRole, TransactionSplitInput};
@@ -45,6 +45,10 @@ struct State {
     /// Item titles and amounts of orders stored as one booking.
     #[serde(default)]
     items: BTreeMap<String, Vec<(String, i64)>>,
+    /// Items (title, price) Amazon shows for orders whose import lacks some. Read once; empty =
+    /// Amazon does not show them either.
+    #[serde(default)]
+    details: BTreeMap<String, Vec<(String, Option<i64>)>>,
     /// Charge -> what linking it changed.
     #[serde(default)]
     links: BTreeMap<i64, Link>,
@@ -92,6 +96,10 @@ struct OrderRows {
     refunds: Vec<Part>,
     /// The offsets. An import can have the category on these instead of on the refund.
     contras: Vec<Part>,
+    /// The import does not say what (all of) the order was.
+    gap: bool,
+    /// What Amazon says it was, for an order without a single item.
+    named: Vec<(String, Option<i64>)>,
 }
 
 struct Charge {
@@ -167,11 +175,19 @@ pub struct AmazonLinkPlan {
 }
 
 fn load(db: &Connection) -> CoreResult<State> {
-    match Vault::setting_inner(db, STATE_KEY)? {
-        Some(json) => serde_json::from_str(&json)
-            .map_err(|_| CoreError::invalid(tr("Die Amazon-Zuordnung ist nicht lesbar."))),
-        None => Ok(State::default()),
+    let Some(json) = Vault::setting_inner(db, STATE_KEY)? else {
+        return Ok(State::default());
+    };
+    let mut state: State = serde_json::from_str(&json)
+        .map_err(|_| CoreError::invalid(tr("Die Amazon-Zuordnung ist nicht lesbar.")))?;
+    // a category deleted since then must not come back
+    let mut st = db.prepare("SELECT id FROM categories WHERE deleted_ms IS NULL")?;
+    let live: HashSet<i64> = st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let links = state.links.values_mut().map(|l| &mut l.category);
+    for category in links.chain(state.categories.values_mut()) {
+        *category = category.filter(|c| live.contains(c));
     }
+    Ok(state)
 }
 
 fn store(db: &Connection, state: &State) -> CoreResult<()> {
@@ -200,9 +216,44 @@ fn allocate(total: i64, weights: &[i64]) -> Vec<i64> {
         .collect()
 }
 
-/// Keeps what a fetch says about payments and item prices.
-pub(super) fn remember(db: &Connection, orders: &[Order], payments: &[Payment]) -> CoreResult<()> {
+/// Imported orders that lack items nobody has asked Amazon for yet: a fetch reads them again.
+pub(super) fn incomplete_orders(db: &Connection) -> CoreResult<HashSet<String>> {
+    let state = load(db)?;
+    let orders = Book::load(db, &state)?.orders.into_iter();
+    Ok(orders
+        .filter(|(code, o)| o.gap && !state.details.contains_key(code))
+        .map(|(code, _)| code)
+        .collect())
+}
+
+/// Keeps what a fetch says about payments, item prices (`orders`) and the items an import
+/// lacks (`read`: every order of the fetch), and brings the links up to date.
+pub(super) fn remember(
+    db: &Connection,
+    orders: &[Order],
+    read: &[Order],
+    payments: &[Payment],
+) -> CoreResult<()> {
+    let tx = db.unchecked_transaction()?;
+    let db = &*tx;
     let mut state = load(db)?;
+    let book = Book::load(db, &state)?;
+    for o in read {
+        let code = o.code.trim();
+        // without a date the page was not an order: ask again next time
+        if o.date.is_empty() || !book.orders.get(code).is_some_and(|b| b.gap) {
+            continue;
+        }
+        let items: Vec<(String, Option<i64>)> = o
+            .items
+            .iter()
+            .filter(|i| !i.title.trim().is_empty())
+            .map(|i| (clean(&i.title), item_cents(i)))
+            .collect();
+        if !items.is_empty() || !state.details.contains_key(code) {
+            state.details.insert(code.to_string(), items);
+        }
+    }
     let mut seen: HashMap<String, u32> = HashMap::new();
     for p in payments {
         // paid with a balance: no bank account or card has it
@@ -243,16 +294,21 @@ pub(super) fn remember(db: &Connection, orders: &[Order], payments: &[Payment]) 
             .items
             .iter()
             .filter(|i| !i.title.trim().is_empty())
-            .map(|i| {
-                let cents = price_cents(&i.price)?.abs() * i64::from(i.qty.unwrap_or(1).max(1));
-                Some((clean(&i.title), cents))
-            })
+            .map(|i| Some((clean(&i.title), item_cents(i)?)))
             .collect();
         if let Some(items) = items.filter(|i| i.len() > 1) {
             state.items.insert(o.code.trim().to_string(), items);
         }
     }
-    store(db, &state)
+    refresh(db, &mut state)?;
+    store(db, &state)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The price of all pieces of an item; `None` = not shown.
+fn item_cents(i: &Item) -> Option<i64> {
+    Some(price_cents(&i.price)?.abs() * i64::from(i.qty.unwrap_or(1).max(1)))
 }
 
 /// An item title in one line, short enough for a note.
@@ -362,8 +418,13 @@ impl Book {
                     row: 0,
                     title: tr("Rest der Bestellung").into(),
                     cents: -missing,
-                    category: None,
+                    // paid back since: both sides count in the same category
+                    category: order.refund_category(missing),
                 });
+            }
+            order.gap = order.parts.is_empty() || order.parts.iter().any(Part::is_gap);
+            if let Some(details) = state.details.get(code).filter(|_| order.gap) {
+                order.fill(details);
             }
         }
         let mut st = db.prepare(&format!(
@@ -377,7 +438,8 @@ impl Book {
                 AND NOT EXISTS (SELECT 1 FROM bank_connections c
                                  WHERE c.id = a.connection_id AND c.connector = 'amazon-orders')
                 AND (t.counterparty || ' ' || t.purpose LIKE '%amazon%'
-                     OR t.counterparty || ' ' || t.purpose LIKE '%amzn%')
+                     OR t.counterparty || ' ' || t.purpose LIKE '%amzn%'
+                     OR t.counterparty LIKE 'AMZ*%')
                 AND t.counterparty || ' ' || t.purpose NOT LIKE '%amazon visa%'
                 AND t.purpose NOT LIKE '{CONTRA}%'
                 AND t.booking_text NOT IN ('Amazon-Bestellung', 'Amazon-Erstattung')
@@ -512,16 +574,22 @@ impl Book {
                         .collect()
                     })
                     .collect();
-                let mut claims: HashMap<usize, u32> = HashMap::new();
-                for &i in hits.iter().flatten() {
-                    *claims.entry(i).or_default() += 1;
+                // an import can have a refund twice: the same orders are one claim
+                let mut claims: HashMap<usize, HashSet<Vec<String>>> = HashMap::new();
+                for (e, h) in open.iter().zip(&hits) {
+                    for &i in h {
+                        claims.entry(i).or_default().insert(e.orders.clone());
+                    }
                 }
+                let mut taken: HashSet<usize> = HashSet::new();
                 // unique both ways, so no two of these share a charge
                 let before = pairs.len();
                 let mut left = Vec::with_capacity(open.len());
                 for (e, h) in open.into_iter().zip(&hits) {
                     match h.as_slice() {
-                        [only] if claims[only] == 1 => pairs.push((*only, e)),
+                        [only] if claims[only].len() == 1 && taken.insert(*only) => {
+                            pairs.push((*only, e));
+                        }
                         _ => left.push(e),
                     }
                 }
@@ -529,7 +597,6 @@ impl Book {
                 if pairs.len() == before {
                     break;
                 }
-                let taken: HashSet<usize> = pairs[before..].iter().map(|p| p.0).collect();
                 free.retain(|i| !taken.contains(i));
             }
         }
@@ -542,6 +609,9 @@ impl Book {
         let all: Vec<Part> = known.iter().flat_map(|o| o.parts.clone()).collect();
         if cents > 0 {
             return vec![self.refund(&known, &all, orders, cents)];
+        }
+        if all.is_empty() {
+            return named_parts(&known, cents);
         }
         let discounted = all.iter().any(|p| p.cents > 0);
         if !discounted && all.iter().map(|p| p.cents).sum::<i64>() == cents {
@@ -572,25 +642,96 @@ impl Book {
             _ if all.len() == 1 => all.first(),
             _ => None,
         };
-        let contra = known
-            .iter()
-            .flat_map(|o| &o.contras)
-            .find(|c| c.cents == -cents);
+        let title = match (item, known) {
+            (Some(i), _) => i.title.clone(),
+            (None, [only]) if only.named.len() == 1 => only.named[0].0.clone(),
+            _ => orders.join(", "),
+        };
         let first = all.iter().find_map(|p| p.category);
         let common = first.filter(|_| all.iter().all(|p| p.category == first));
         Part {
             row: row.map_or(0, |r| r.row),
-            title: format!(
-                "Erstattung: {}",
-                item.map_or_else(|| orders.join(", "), |i| i.title.clone())
-            ),
+            title: format!("Erstattung: {title}"),
             cents,
-            category: row
-                .and_then(|r| r.category)
-                .or(contra.and_then(|c| c.category))
+            category: known
+                .iter()
+                .find_map(|o| o.refund_category(cents))
                 .or(item.and_then(|i| i.category))
                 .or(common),
         }
+    }
+
+    /// For a purchase (or its refund) that came back in full and whose items have no category:
+    /// the one its refund has. `Some(None)` = neither has one, both are neutral.
+    fn returned(&self, orders: &[String], cents: i64) -> Option<Option<i64>> {
+        let known: Vec<&OrderRows> = orders.iter().filter_map(|o| self.orders.get(o)).collect();
+        let all: Vec<Part> = known.iter().flat_map(|o| o.parts.clone()).collect();
+        let back = cents.abs();
+        let whole = all.is_empty() || all.iter().map(|p| p.cents).sum::<i64>() == -back;
+        let refunded = known
+            .iter()
+            .any(|o| o.refunds.iter().any(|r| r.cents == back));
+        (whole && refunded && all.iter().all(|p| p.category.is_none()))
+            .then(|| self.refund(&known, &all, orders, back).category)
+    }
+
+    /// What linking makes of the charge, one line per item; `None` = it stays as it is.
+    /// `before`: the category it had, `neutral`: the one the order's bookings take.
+    fn lines(
+        &self,
+        charge: &Charge,
+        orders: &[String],
+        before: Option<i64>,
+        neutral: Option<i64>,
+    ) -> Option<Vec<TransactionSplitInput>> {
+        let parts = self.parts_for(orders, charge.cents);
+        let own = before.filter(|_| !self.neutral(before));
+        let returned = self.returned(orders, charge.cents);
+        let rest = returned.and_then(|c| c.or(neutral));
+        // money back without a known category stays what it is: it would count as income
+        let unknown = charge.cents > 0 && parts.iter().all(|p| p.category.is_none());
+        if unknown && (before.is_some() || rest.is_none()) {
+            return None;
+        }
+        let parts = parts.into_iter().filter(|p| p.cents != 0);
+        Some(
+            parts
+                .map(|p| TransactionSplitInput {
+                    uuid: None,
+                    category_id: p.category.or(own).or(rest),
+                    amount_cents: p.cents,
+                    note: p.title,
+                })
+                .collect(),
+        )
+    }
+
+    /// The neutral category the order's bookings take: the charge's own, else the offset's.
+    fn neutral_for(
+        &self,
+        db: &Connection,
+        own: Option<i64>,
+        orders: &[String],
+    ) -> CoreResult<Option<i64>> {
+        if self.neutral(own) {
+            return Ok(own);
+        }
+        let rows = orders.iter().filter_map(|o| self.orders.get(o));
+        for contra in rows.flat_map(|o| &o.contras) {
+            let c: Option<i64> = db.query_row(
+                "SELECT category_id FROM transactions WHERE id = ?1",
+                [contra.row],
+                |r| r.get(0),
+            )?;
+            if self.neutral(c) {
+                return Ok(c);
+            }
+        }
+        let neutral = self.roles.iter();
+        Ok(neutral
+            .filter(|(_, r)| **r == CategoryRole::Neutral)
+            .map(|(id, _)| *id)
+            .min())
     }
 
     fn describe(&self, charge: Option<&Charge>, e: &Expected) -> AmazonLinkMatch {
@@ -598,6 +739,7 @@ impl Book {
         // what linking leads to: a category the user gave the charge stays or fills the gaps
         let own = charge.and_then(|c| c.category.filter(|_| !self.neutral(c.category)));
         let keeps = charge.is_some_and(|c| !self.takes_items(c));
+        let returned = self.returned(&e.orders, cents).flatten();
         AmazonLinkMatch {
             booking_id: charge.map_or(0, |c| c.id),
             booking_date: charge.map_or(&e.date, |c| &c.date).clone(),
@@ -609,7 +751,11 @@ impl Book {
                 .into_iter()
                 .map(|p| AmazonLinkPart {
                     title: p.title,
-                    category_id: if keeps { own } else { p.category.or(own) },
+                    category_id: if keeps {
+                        own
+                    } else {
+                        p.category.or(own).or(returned)
+                    },
                     amount_cents: p.cents,
                 })
                 .collect(),
@@ -654,68 +800,51 @@ impl Book {
         orders: &[String],
     ) -> CoreResult<()> {
         let parts = self.parts_for(orders, charge.cents);
-        let order_rows = || orders.iter().filter_map(|o| self.orders.get(o));
-        // the neutral category the order's bookings take: the charge's own, else the offset's
-        let mut neutral = charge.category.filter(|_| self.neutral(charge.category));
-        for contra in order_rows().flat_map(|o| &o.contras) {
-            if neutral.is_none() {
-                let c: Option<i64> = db.query_row(
-                    "SELECT category_id FROM transactions WHERE id = ?1",
-                    [contra.row],
-                    |r| r.get(0),
-                )?;
-                neutral = c.filter(|_| self.neutral(c));
-            }
-        }
-        if neutral.is_none() {
-            neutral = self
-                .roles
-                .iter()
-                .filter(|(_, r)| **r == CategoryRole::Neutral)
-                .map(|(id, _)| *id)
-                .min();
-        }
+        let neutral = self.neutral_for(db, charge.category, orders)?;
         let mut link = Link {
             orders: orders.to_vec(),
             category: charge.category,
             ..Default::default()
         };
-        // money back without a known category stays what it is: it would count as income
-        let unknown = charge.cents > 0 && parts.iter().all(|p| p.category.is_none());
-        if self.takes_items(charge) && !unknown {
-            let own = charge.category.filter(|_| !self.neutral(charge.category));
-            let lines: Vec<TransactionSplitInput> = parts
-                .iter()
-                .filter(|p| p.cents != 0)
-                .map(|p| TransactionSplitInput {
-                    uuid: None,
-                    category_id: p.category.or(own),
-                    amount_cents: p.cents,
-                    note: p.title.clone(),
-                })
-                .collect();
-            if lines.len() > 1 {
-                crate::planning::validate_splits(charge.cents, &lines)?;
-                crate::planning::check_splittable(db, charge.id)?;
-                crate::planning::store_splits(db, charge.id, &lines)?;
-                crate::planning::enforce_split_rules_for(db, charge.id)?;
-            } else {
-                let category = lines.first().and_then(|l| l.category_id);
-                crate::vault::bookings::write_manual_category(db, charge.id, category)?;
-            }
+        if self.takes_items(charge)
+            && let Some(lines) = self.lines(charge, orders, charge.category, neutral)
+        {
+            write_lines(db, charge, &lines)?;
             link.changed = true;
         }
         if charge.note.trim().is_empty() {
-            let titles: Vec<&str> = parts.iter().map(|p| p.title.as_str()).collect();
-            link.note = format!("{} – Bestellung {}", titles.join("; "), orders.join(", "));
+            link.note = note_for(&parts, orders);
             write_note(db, charge.id, &link.note)?;
         }
-        if let Some(neutral) = neutral {
+        self.neutralise(db, &mut state.categories, charge, &mut link)?;
+        state.unlinked.remove(&charge.id);
+        state.links.insert(charge.id, link);
+        Ok(())
+    }
+
+    /// Makes the order bookings the linked charge stands for neutral, each one once.
+    /// Returns whether there were any.
+    fn neutralise(
+        &self,
+        db: &Connection,
+        categories: &mut BTreeMap<i64, Option<i64>>,
+        charge: &Charge,
+        link: &mut Link,
+    ) -> CoreResult<bool> {
+        let known = link.rows.len();
+        if let Some(neutral) = self.neutral_for(db, link.category, &link.orders)? {
+            let order_rows = || link.orders.iter().filter_map(|o| self.orders.get(o));
+            let parts = self.parts_for(&link.orders, charge.cents);
             let mut rows: BTreeSet<i64> = parts.iter().map(|p| p.row).collect();
             rows.remove(&0);
             if charge.cents < 0 {
                 let discounts = order_rows().flat_map(|o| &o.parts).filter(|p| p.cents > 0);
                 rows.extend(discounts.map(|p| p.row));
+            } else {
+                let same = order_rows()
+                    .flat_map(|o| &o.refunds)
+                    .filter(|r| r.cents == charge.cents);
+                rows.extend(same.map(|r| r.row));
             }
             // an offset with a category would count next to the charge
             let offsets = order_rows()
@@ -723,11 +852,11 @@ impl Book {
                 .filter(|c| c.category.is_some())
                 .filter(|c| match charge.cents > 0 {
                     true => c.cents == -charge.cents,
-                    false => c.cents > 0,
+                    false => c.cents > 0 || c.cents == charge.cents,
                 });
             rows.extend(offsets.map(|c| c.row));
             for row in rows {
-                if crate::planning::is_split(db, row)? || state.categories.contains_key(&row) {
+                if crate::planning::is_split(db, row)? || categories.contains_key(&row) {
                     continue;
                 }
                 let before: Option<i64> = db.query_row(
@@ -735,18 +864,74 @@ impl Book {
                     [row],
                     |r| r.get(0),
                 )?;
-                state.categories.insert(row, before);
+                categories.insert(row, before);
                 link.rows.push(row);
                 crate::vault::bookings::write_manual_category(db, row, Some(neutral))?;
             }
         }
-        state.unlinked.remove(&charge.id);
-        state.links.insert(charge.id, link);
-        Ok(())
+        Ok(link.rows.len() > known)
+    }
+}
+
+impl Part {
+    /// An amount the import has no item for.
+    fn is_gap(&self) -> bool {
+        self.cents < 0 && (self.row == 0 || self.title.starts_with("Difference"))
     }
 }
 
 impl OrderRows {
+    /// The category of a refund over `cents`: an import has it on the refund or its offset.
+    fn refund_category(&self, cents: i64) -> Option<i64> {
+        let of = |parts: &[Part], cents: i64| parts.iter().find(|p| p.cents == cents)?.category;
+        of(&self.refunds, cents).or_else(|| of(&self.contras, -cents))
+    }
+
+    /// Puts the items Amazon shows where the import only has an amount. The sum stays.
+    fn fill(&mut self, details: &[(String, Option<i64>)]) {
+        if self.parts.is_empty() {
+            self.named = details.to_vec();
+            return;
+        }
+        let gaps: Vec<usize> = (0..self.parts.len())
+            .filter(|&i| self.parts[i].is_gap())
+            .collect();
+        let [at] = gaps[..] else { return };
+        let mut left = details.to_vec();
+        for p in self.parts.iter().filter(|p| p.cents < 0 && !p.is_gap()) {
+            let same = left
+                .iter()
+                .position(|(title, cents)| *title == p.title || *cents == Some(-p.cents));
+            // an item Amazon shows differently: what is missing would be a guess
+            let Some(i) = same else { return };
+            left.remove(i);
+        }
+        let gap = self.parts[at].clone();
+        let prices: Option<Vec<i64>> = left.iter().map(|i| i.1).collect();
+        let sum = prices.iter().flatten().sum::<i64>();
+        let amounts = match prices {
+            // what the items do not add up to is the shipping
+            Some(p) if sum <= -gap.cents => p.iter().map(|c| -c).collect(),
+            _ if left.len() == 1 => vec![gap.cents],
+            Some(p) => allocate(gap.cents, &p),
+            None => return,
+        };
+        let rest = gap.cents - amounts.iter().sum::<i64>();
+        let mut parts: Vec<Part> = left
+            .into_iter()
+            .zip(amounts)
+            .map(|((title, _), cents)| Part {
+                title,
+                cents,
+                ..gap.clone()
+            })
+            .collect();
+        if rest != 0 {
+            parts.push(Part { cents: rest, ..gap });
+        }
+        self.parts.splice(at..=at, parts);
+    }
+
     /// Turns the `n` parts made from one booking back into that booking.
     fn collapse(&mut self, n: usize) {
         let mut out: Vec<Part> = Vec::new();
@@ -758,6 +943,159 @@ impl OrderRows {
         }
         self.parts = out;
     }
+}
+
+/// A charge of orders without a single imported item: what Amazon says they were.
+fn named_parts(orders: &[&OrderRows], cents: i64) -> Vec<Part> {
+    let part = |title: String, cents: i64| Part {
+        row: 0,
+        title,
+        cents,
+        category: None,
+    };
+    let items: Vec<&(String, Option<i64>)> = orders.iter().flat_map(|o| &o.named).collect();
+    let prices: Option<Vec<i64>> = items.iter().map(|i| i.1.filter(|c| *c > 0)).collect();
+    match prices {
+        Some(prices) if items.len() > 1 => items
+            .iter()
+            .zip(allocate(cents, &prices))
+            .map(|(i, cents)| part(i.0.clone(), cents))
+            .collect(),
+        _ => {
+            let titles: Vec<&str> = items.iter().map(|i| i.0.as_str()).collect();
+            vec![part(titles.join("; "), cents)]
+        }
+    }
+}
+
+fn note_for(parts: &[Part], orders: &[String]) -> String {
+    let titles: Vec<&str> = parts
+        .iter()
+        .map(|p| p.title.as_str())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let order = format!("Bestellung {}", orders.join(", "));
+    if titles.is_empty() {
+        order
+    } else {
+        format!("{} – {order}", titles.join("; "))
+    }
+}
+
+/// Several lines split the charge, a single one is its category.
+fn write_lines(
+    db: &Connection,
+    charge: &Charge,
+    lines: &[TransactionSplitInput],
+) -> CoreResult<()> {
+    if lines.len() > 1 {
+        crate::planning::validate_splits(charge.cents, lines)?;
+        crate::planning::check_splittable(db, charge.id)?;
+        crate::planning::store_splits(db, charge.id, lines)?;
+        crate::planning::enforce_split_rules_for(db, charge.id)?;
+    } else {
+        if charge.split {
+            crate::planning::store_splits(db, charge.id, &[])?;
+        }
+        let category = lines.first().and_then(|l| l.category_id);
+        crate::vault::bookings::write_manual_category(db, charge.id, category)?;
+    }
+    Ok(())
+}
+
+/// Brings linked charges up to date with what a fetch found out later: items an import lacks,
+/// a refund. Only fills gaps, a category the charge or a line has stays.
+fn refresh(db: &Connection, state: &mut State) -> CoreResult<()> {
+    let book = Book::load(db, state)?;
+    for charge in &book.charges {
+        let Some(link) = state.links.get_mut(&charge.id) else {
+            continue;
+        };
+        if !link.orders.iter().any(|o| book.orders.contains_key(o)) {
+            continue;
+        }
+        let uncategorised = charge.category.is_none() && !charge.split;
+        let neutral = book.neutral_for(db, link.category, &link.orders)?;
+        if (link.changed || uncategorised)
+            && crate::planning::check_splittable(db, charge.id).is_ok()
+            && let Some(new) = book.lines(charge, &link.orders, link.category, neutral)
+        {
+            let now = current_lines(db, charge)?;
+            let same = |l: &Vec<TransactionSplitInput>| {
+                l.len() == now.len()
+                    && l.iter().zip(&now).all(|(a, b)| {
+                        (a.category_id, a.amount_cents, &a.note)
+                            == (b.category_id, b.amount_cents, &b.note)
+                    })
+            };
+            if let Some(lines) = merge_lines(&now, new).filter(|l| !same(l)) {
+                write_lines(db, charge, &lines)?;
+                link.changed = true;
+            }
+        }
+        let note = note_for(&book.parts_for(&link.orders, charge.cents), &link.orders);
+        if !link.note.is_empty() && charge.note == link.note && note != link.note {
+            write_note(db, charge.id, &note)?;
+            link.note = note;
+        }
+    }
+    Ok(())
+}
+
+fn current_lines(db: &Connection, charge: &Charge) -> CoreResult<Vec<TransactionSplitInput>> {
+    if !charge.split {
+        return Ok(vec![TransactionSplitInput {
+            uuid: None,
+            category_id: charge.category,
+            amount_cents: charge.cents,
+            note: String::new(),
+        }]);
+    }
+    let mut st = db.prepare_cached(
+        "SELECT uuid, category_id, amount_cents, note FROM transaction_splits
+          WHERE transaction_id = ?1 ORDER BY id",
+    )?;
+    let lines = st.query_map([charge.id], |r| {
+        Ok(TransactionSplitInput {
+            uuid: Some(r.get(0)?),
+            category_id: r.get(1)?,
+            amount_cents: r.get(2)?,
+            note: r.get(3)?,
+        })
+    })?;
+    Ok(lines.collect::<Result<_, _>>()?)
+}
+
+/// The new lines with the categories the current ones have. `None` = a current line with a
+/// category of its own would be lost: the user has changed the charge.
+fn merge_lines(
+    now: &[TransactionSplitInput],
+    new: Vec<TransactionSplitInput>,
+) -> Option<Vec<TransactionSplitInput>> {
+    let single = new.len() == 1;
+    let mut left = now.to_vec();
+    let mut added: Vec<Option<i64>> = Vec::new();
+    let mut out = Vec::with_capacity(new.len());
+    for mut line in new {
+        let same = |l: &TransactionSplitInput| l.amount_cents == line.amount_cents;
+        let at = left
+            .iter()
+            .position(|l| same(l) && l.note == line.note)
+            .or_else(|| left.iter().position(same));
+        match at.map(|i| left.remove(i)) {
+            Some(old) => {
+                line.category_id = old.category_id.or(line.category_id);
+                line.uuid = old.uuid;
+            }
+            None => added.push(line.category_id),
+        }
+        if single {
+            line.note = String::new();
+        }
+        out.push(line);
+    }
+    let kept = |c: Option<i64>| c.is_none() || (!added.is_empty() && added.iter().all(|a| *a == c));
+    left.iter().all(|l| kept(l.category_id)).then_some(out)
 }
 
 /// The one set of parts that adds up to `cents`; `None` = none, or several.
@@ -813,6 +1151,15 @@ pub(crate) fn after_fetch(db: &Connection) -> CoreResult<()> {
 fn link_matches(db: &Connection, state: &mut State, only: Option<&[i64]>) -> CoreResult<u32> {
     let book = Book::load(db, state)?;
     let mut linked = 0;
+    let mut changed = false;
+    if only.is_none() {
+        // a refund can be booked in the order account after its charge was linked
+        for charge in &book.charges {
+            if let Some(link) = state.links.get_mut(&charge.id) {
+                changed |= book.neutralise(db, &mut state.categories, charge, link)?;
+            }
+        }
+    }
     for (i, e) in book.pair(state).0 {
         let charge = &book.charges[i];
         let wanted = match only {
@@ -825,7 +1172,7 @@ fn link_matches(db: &Connection, state: &mut State, only: Option<&[i64]>) -> Cor
             linked += 1;
         }
     }
-    if linked > 0 {
+    if linked > 0 || changed {
         store(db, state)?;
     }
     Ok(linked)
@@ -933,24 +1280,11 @@ impl Vault {
         let Some(link) = state.links.remove(&booking_id) else {
             return Ok(());
         };
-        let live = |category: Option<i64>| -> CoreResult<Option<i64>> {
-            Ok(match category {
-                Some(c) => tx
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?1 AND deleted_ms IS NULL)",
-                        [c],
-                        |r| r.get::<_, bool>(0),
-                    )?
-                    .then_some(c),
-                None => None,
-            })
-        };
         if link.changed {
             if crate::planning::is_split(&tx, booking_id)? {
                 crate::planning::store_splits(&tx, booking_id, &[])?;
             }
-            let before = live(link.category)?;
-            crate::vault::bookings::write_manual_category(&tx, booking_id, before)?;
+            crate::vault::bookings::write_manual_category(&tx, booking_id, link.category)?;
         }
         let note: String = tx.query_row(
             "SELECT note FROM transactions WHERE id = ?1",
@@ -962,7 +1296,7 @@ impl Vault {
         }
         for row in link.rows {
             if let Some(before) = state.categories.remove(&row) {
-                crate::vault::bookings::write_manual_category(&tx, row, live(before)?)?;
+                crate::vault::bookings::write_manual_category(&tx, row, before)?;
             }
         }
         state.unlinked.insert(booking_id);

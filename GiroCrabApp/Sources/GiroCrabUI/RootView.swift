@@ -1271,8 +1271,8 @@ struct MainSplitView: View {
         } message: {
             Text(model.transferCancelNotice.map { $0.text(reference: $0.reference.map { redaction.masking($0) }) } ?? "")
         }
-        // while the sync window is open, its own copy of the alert shows instead
-        .modifier(ModelErrorAlert(enabled: model.syncRun == nil))
+        // while the sync window or a browser login is open, its own copy of the alert shows instead
+        .modifier(ModelErrorAlert(enabled: model.syncRun == nil && model.webLoginConnection == nil))
         // After the upgrade: GiroCrab's own FinTS registration or keep the user's (asked once).
         .alert("Welche FinTS-Registrierung soll GiroCrab verwenden?",
                isPresented: Binding(get: { model.offerProductIDChoice }, set: { _ in })) {

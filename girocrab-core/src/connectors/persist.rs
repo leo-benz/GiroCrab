@@ -2335,6 +2335,9 @@ fn store_fetch_inner(
                 &fetched,
                 &mt940_accounts,
             )?;
+            // Imported orders are known by their code (`adopt_imported_orders`): an item and
+            // the offset of its refund have the same day and amount.
+            let twins = kind != ConnectorKind::AmazonOrders;
             // Equal amounts that compete for imported rows are matched together (#2884).
             let transfer_reference = |t: &RemoteTransaction| {
                 kind == ConnectorKind::TradeRepublic
@@ -2353,7 +2356,8 @@ fn store_fetch_inner(
                         let id = &booking.external_id;
                         let renamed = switched.get(&index);
                         // holds, and a booking whose camt row stays, take no imported row
-                        let out = id.starts_with("pending-")
+                        let out = !twins
+                            || id.starts_with("pending-")
                             || super::advanzia::is_advanzia_hold(id)
                             || renamed.is_some_and(|(_, old)| old.starts_with(CAMT_ID_PREFIX));
                         (!out).then_some(Fetched {
@@ -2428,7 +2432,8 @@ fn store_fetch_inner(
                         let tr_transfer_reference = transfer_reference(t);
                         let mut merged = false;
                         let plan = plan.filter(|p| p.stored == Some(stored.id));
-                        let may_merge = !(hold || (tr_transfer_reference && stored.text_ms != 0));
+                        let may_merge =
+                            twins && !(hold || (tr_transfer_reference && stored.text_ms != 0));
                         if let Some(plan) = plan {
                             if may_merge && let Some(import) = plan.import {
                                 merged = merge_planned(&tx, stored.id, import)?;
@@ -2476,7 +2481,7 @@ fn store_fetch_inner(
                                 adopt_planned(&tx, import, t)?;
                                 adopted = true;
                             }
-                        } else if !hold {
+                        } else if twins && !hold {
                             for date in match_days(t) {
                                 match adopt_import_or_original(
                                     &tx,

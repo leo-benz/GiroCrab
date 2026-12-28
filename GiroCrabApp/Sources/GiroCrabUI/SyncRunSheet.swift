@@ -55,7 +55,7 @@ struct SyncRunSheet: View {
                                            set: { model.webLoginConnection = $0 })) { c in
                 WebLoginContent(connection: c).environment(model)
             }
-            .modifier(ModelErrorAlert(enabled: true))
+            .modifier(ModelErrorAlert(enabled: model.webLoginConnection == nil))
         }
     }
 
@@ -271,6 +271,10 @@ struct WebLoginContent: View {
     let connection: BankConnection
 
     var body: some View {
+        login.modifier(ModelErrorAlert(enabled: true))
+    }
+
+    @ViewBuilder private var login: some View {
         let c = connection
         if c.connector == .tradeRepublic { WebLoginSheet(connection: c) }
         else if c.connector == .amazonOrders { AmazonWebSheet(connection: c) }
@@ -288,8 +292,8 @@ struct WebLoginContent: View {
     }
 }
 
-/// The model's error alert (title, retry, alternatives). On the main window, and on the
-/// sync window while that is open: an alert of the main window would not show over it.
+/// The model's error alert (title, retry, alternatives). On the main window, and on the sync
+/// window or a browser login while that is open: an alert of the window below would not show over it.
 struct ModelErrorAlert: ViewModifier {
     @Environment(AppModel.self) private var model
     let enabled: Bool
