@@ -157,6 +157,38 @@ impl Fx {
             .collect()
     }
 
+    /// The totals leave the order account out: the charge has to count.
+    fn by_charge(&self) {
+        self.count_orders(false);
+    }
+
+    fn count_orders(&self, on: bool) {
+        let db = self.v.db().unwrap();
+        db.execute(
+            "UPDATE accounts SET include_in_total = ?1 WHERE id = ?2",
+            params![on, self.orders],
+        )
+        .unwrap();
+    }
+
+    /// What the fetch does with links made while the charge counted. No sum changes.
+    fn turn(&self) {
+        let before = self.sums();
+        self.count_orders(true);
+        self.fetch();
+        assert_eq!(self.sums(), before);
+        self.fetch();
+        assert_eq!(self.sums(), before);
+    }
+
+    fn fetch(&self) {
+        let db = self.v.db().unwrap();
+        let mut state = load(&db).unwrap();
+        state.auto = true;
+        store(&db, &state).unwrap();
+        after_fetch(&db).unwrap();
+    }
+
     /// Everything per category, the way the category list adds it up.
     fn sums(&self) -> Vec<i64> {
         let list = self.v.list_categories(None, None).unwrap();
@@ -167,6 +199,7 @@ impl Fx {
 #[test]
 fn a_charge_takes_the_items_of_its_order_and_no_sum_changes() {
     let f = fx();
+    f.by_charge();
     let items = f.order(
         A,
         "2026-06-08",
@@ -187,7 +220,7 @@ fn a_charge_takes_the_items_of_its_order_and_no_sum_changes() {
         ]
     );
     assert_eq!(f.note(charge), format!("Kabel; Lampe – Bestellung {A}"));
-    for item in items {
+    for &item in &items {
         assert_eq!(f.cat(item), Some(f.transfer));
     }
     assert_eq!(f.sums(), before);
@@ -196,6 +229,13 @@ fn a_charge_takes_the_items_of_its_order_and_no_sum_changes() {
     assert_eq!(
         f.v.amazon_link_plan().unwrap().linked[0].orders,
         vec![A.to_string()]
+    );
+    f.turn();
+    assert!(f.parts(charge).is_empty());
+    assert_eq!(f.cat(charge), Some(f.transfer));
+    assert_eq!(
+        [f.cat(items[0]), f.cat(items[1])],
+        [Some(f.sport), Some(f.home)]
     );
 }
 
@@ -224,6 +264,7 @@ fn unlinking_gives_back_what_was_there() {
 #[test]
 fn equal_amounts_stay_open_until_the_payment_history_settles_them() {
     let f = fx();
+    f.by_charge();
     f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
     f.order(B, "2026-06-09", &[("Lampe", -1000, f.home)]);
     let (one, two) = (f.charge("2026-06-09", -1000), f.charge("2026-06-20", -1000));
@@ -234,11 +275,13 @@ fn equal_amounts_stay_open_until_the_payment_history_settles_them() {
     f.paid("9. Juni 2026", "-10,00 €", &[B]);
     assert_eq!(f.v.apply_amazon_links(vec![one, two]).unwrap(), 2);
     assert_eq!([f.cat(one), f.cat(two)], [Some(f.home), Some(f.sport)]);
+    f.turn();
 }
 
 #[test]
 fn an_order_in_two_shipments_is_two_charges() {
     let f = fx();
+    f.by_charge();
     f.order(
         A,
         "2026-06-08",
@@ -251,6 +294,7 @@ fn an_order_in_two_shipments_is_two_charges() {
     f.paid("15.06.2026", "\u{2212}7,00 €", &[A]);
     assert_eq!(f.v.apply_amazon_links(vec![one, two]).unwrap(), 2);
     assert_eq!([f.cat(one), f.cat(two)], [Some(f.sport), Some(f.home)]);
+    f.turn();
 }
 
 /// The items' own categories are kept for the second charge of an order whose first charge
@@ -258,6 +302,7 @@ fn an_order_in_two_shipments_is_two_charges() {
 #[test]
 fn a_share_of_an_order_keeps_every_category() {
     let f = fx();
+    f.by_charge();
     f.order(
         A,
         "2026-06-08",
@@ -297,6 +342,7 @@ fn a_refund_gets_the_category_of_its_item() {
 #[test]
 fn a_category_or_split_the_user_chose_stays() {
     let f = fx();
+    f.by_charge();
     f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
     let charge = f.add(
         f.giro,
@@ -332,6 +378,7 @@ fn a_category_or_split_the_user_chose_stays() {
 #[test]
 fn an_open_charge_takes_the_order_the_user_picks() {
     let f = fx();
+    f.by_charge();
     f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
     // 2 € came from a balance
     let charge = f.charge("2026-06-10", -800);
@@ -380,6 +427,7 @@ fn shares_add_up() {
 #[test]
 fn a_charge_may_be_days_older_than_the_payment_entry() {
     let f = fx();
+    f.by_charge();
     f.order(A, "2026-12-15", &[("Papier", -1399, f.home)]);
     let charge = f.charge("2026-12-16", -1399);
     f.paid("21. Dezember 2026", "-13,99 €", &[A]);
@@ -391,6 +439,7 @@ fn a_charge_may_be_days_older_than_the_payment_entry() {
 #[test]
 fn a_discount_is_no_income() {
     let f = fx();
+    f.by_charge();
     let title = "SSD EREF: Erika Muster Weg 1 Ort";
     let rows = f.order(
         A,
@@ -408,17 +457,20 @@ fn a_discount_is_no_income() {
     assert_eq!(f.cat(charge), Some(f.home));
     assert_eq!(f.note(charge), format!("SSD – Bestellung {A}"));
     assert_eq!([f.cat(rows[0]), f.cat(rows[1])], [Some(f.transfer); 2]);
+    f.turn();
 }
 
 #[test]
 fn the_plan_shows_the_category_the_charge_ends_up_with() {
     let f = fx();
+    f.by_charge();
     f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
     let charge = f.add(f.giro, "2026-06-08", -1000, "Amazon", "", Some(f.home));
     let plan = f.v.amazon_link_plan().unwrap();
     assert_eq!(plan.matches[0].parts[0].category_id, Some(f.home));
     f.v.apply_amazon_links(vec![charge]).unwrap();
     assert_eq!(f.cat(charge), Some(f.home));
+    f.turn();
 }
 
 /// The iCloud copy (or another device) still has the import under its old key: it is the account
@@ -436,6 +488,7 @@ fn an_older_copy_on_the_card_login_does_not_come_back_either() {
 
 fn older_copy(on_card_login: bool) {
     let f = fx();
+    f.by_charge();
     let login: Option<i64> = on_card_login.then(|| {
         let db = f.v.db().unwrap();
         db.execute(
@@ -535,6 +588,7 @@ fn older_copy(on_card_login: bool) {
 #[test]
 fn a_refund_takes_the_category_of_its_offset_and_a_missing_item_is_the_rest() {
     let f = fx();
+    f.by_charge();
     let import = |cents: i64, purpose: &str, cat: i64| {
         f.add(f.orders, "2025-08-29", cents, A, purpose, Some(cat))
     };
@@ -687,6 +741,7 @@ fn a_linked_charge_without_a_category_is_filed_by_the_next_fetch() {
 #[test]
 fn a_missing_item_replaces_the_amount_without_a_name() {
     let f = fx();
+    f.by_charge();
     let rest = "Difference (shipping costs, coupon etc.)";
     f.order(
         A,
@@ -710,6 +765,7 @@ fn a_missing_item_replaces_the_amount_without_a_name() {
     // reading it again changes nothing
     f.read(A, &[("Halter", "17,97 €"), ("Ladestation", "490,00 €")]);
     assert_eq!(f.parts(charge), expected(f.home));
+    f.turn();
 }
 
 /// Only shipping is missing, or Amazon shows other prices: no item is made up.
@@ -720,6 +776,7 @@ fn an_amount_that_is_no_item_keeps_its_name() {
         &[("Cable", "9,00 €"), ("Lamp", "3,99 €")][..],
     ] {
         let f = fx();
+        f.by_charge();
         let rest = "Difference (shipping costs, coupon etc.)";
         f.order(
             A,
@@ -737,6 +794,7 @@ fn an_amount_that_is_no_item_keeps_its_name() {
 #[test]
 fn a_split_the_user_changed_stays_when_items_arrive() {
     let f = fx();
+    f.by_charge();
     let rest = "Difference (shipping costs, coupon etc.)";
     f.order(
         A,
@@ -789,6 +847,7 @@ fn a_cancelled_order_only_adds_its_title() {
 #[test]
 fn a_category_deleted_after_linking_does_not_stop_the_fetch() {
     let f = fx();
+    f.by_charge();
     let items = f.order(A, "2026-06-08", &[("Kabel", -1000, f.home)]);
     let charge = f.charge("2026-06-08", -1000);
     f.v.apply_amazon_links(vec![charge]).unwrap();
@@ -807,6 +866,7 @@ fn a_category_deleted_after_linking_does_not_stop_the_fetch() {
 #[test]
 fn a_split_charge_loses_only_the_deleted_category() {
     let f = fx();
+    f.by_charge();
     f.order(
         A,
         "2026-06-08",
@@ -818,12 +878,14 @@ fn a_split_charge_loses_only_the_deleted_category() {
     f.paid("08.06.2026", "-30,00 €", &[A]);
     let categories: Vec<_> = f.parts(charge).into_iter().map(|p| p.0).collect();
     assert_eq!(categories, [None, Some(f.sport)]);
+    f.turn();
 }
 
 /// The import has the refund twice, the card once: still one refund, and nothing counts double.
 #[test]
 fn a_refund_imported_twice_is_linked() {
     let f = fx();
+    f.by_charge();
     let add = |date: &str, cents: i64, text: &str, category: i64| {
         let purpose = format!("{text} {A}");
         f.add(f.orders, date, cents, A, &purpose, Some(category))
@@ -839,6 +901,7 @@ fn a_refund_imported_twice_is_linked() {
     assert_eq!(f.v.apply_amazon_links(vec![charge, back]).unwrap(), 2);
     assert_eq!((f.cat(charge), f.cat(back)), (Some(f.home), Some(f.home)));
     assert!(f.sums().iter().all(|s| *s == 0), "{:?}", f.sums());
+    f.turn();
 }
 
 /// The offset of a new refund has the amount and day of the item that came back.
@@ -907,4 +970,259 @@ fn a_category_on_the_offset_of_a_refund_counts_once() {
     drop(db);
     assert_eq!(f.cat(contra), Some(f.transfer));
     assert_eq!(f.sums(), once);
+}
+
+/// The order account offsets its orders: the items are the spending, the charge is a transfer.
+#[test]
+fn the_items_count_and_the_charge_is_a_transfer() {
+    let f = fx();
+    let items = f.order(
+        A,
+        "2026-06-08",
+        &[("Kabel", -1788, f.sport), ("Lampe", -1565, f.home)],
+    );
+    f.file(items[1], None);
+    let charge = f.add(f.giro, "2026-06-08", -3353, "Amazon", "", None);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(f.cat(charge), Some(f.transfer));
+    assert!(f.parts(charge).is_empty());
+    assert_eq!(f.note(charge), format!("Kabel; Lampe – Bestellung {A}"));
+    assert_eq!([f.cat(items[0]), f.cat(items[1])], [Some(f.sport), None]);
+    // the user files the item, or by habit the charge: neither counts twice
+    f.file(items[1], Some(f.home));
+    f.fetch();
+    assert_eq!(f.sums(), [-1565, -1788, 0]);
+    f.file(charge, Some(f.sport));
+    f.fetch();
+    assert_eq!(f.cat(charge), Some(f.transfer));
+    assert_eq!(f.sums(), [0, -3353, 0]);
+}
+
+/// Charges filed as a transfer must not talk the user into filing the purchase as one.
+#[test]
+fn a_linked_charge_is_no_example_for_a_category() {
+    let f = fx();
+    let suggested = |id: i64| {
+        let found = f.v.suggest_categories(vec![id]).unwrap();
+        found.first().map(|s| s.category_id)
+    };
+    // not linked, so the user's own habit: right for a charge, wrong for an item
+    f.charge("2026-01-08", -700);
+    f.charge("2026-02-08", -800);
+    let item = f.add(f.orders, "2026-06-08", -900, "Amazon", "Kabel", None);
+    let charge = f.add(f.giro, "2026-06-08", -900, "Amazon", "", None);
+    assert_eq!(suggested(charge), Some(f.transfer));
+    assert_eq!(suggested(item), None);
+    // items the user has filed do count
+    for day in ["2026-06-01", "2026-06-02"] {
+        f.add(f.orders, day, -900, "Amazon", "Kabel", Some(f.home));
+    }
+    assert_eq!(suggested(item), Some(f.home));
+
+    // linking files the charges: they say nothing about another shop with the same wording
+    let f = fx();
+    let mut charges = Vec::new();
+    for (code, day, cents) in [(A, "2026-06-08", -1000), (B, "2026-07-08", -2000)] {
+        f.order(code, day, &[("Kabel", cents, f.sport)]);
+        charges.push(f.add(f.giro, day, cents, "Amazon", "Kreditkartenumsatz", None));
+    }
+    f.v.apply_amazon_links(charges.clone()).unwrap();
+    assert!(charges.iter().all(|c| f.cat(*c) == Some(f.transfer)));
+    let other = f.add(f.giro, "2026-07-09", -900, "Kreditkartenumsatz", "", None);
+    let amazon = f.add(f.giro, "2026-07-09", -900, "Amazon", "", None);
+    let found = f.v.suggest_categories(vec![other, amazon]).unwrap();
+    assert!(found.iter().all(|s| s.category_id != f.transfer));
+}
+
+#[test]
+fn unlinking_keeps_what_the_user_filed_since() {
+    let f = fx();
+    let items = f.order(
+        A,
+        "2026-06-08",
+        &[("Kabel", -1000, f.sport), ("Lampe", -500, f.home)],
+    );
+    let charge = f.add(f.giro, "2026-06-09", -1500, "Amazon", "", None);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    f.file(items[0], Some(f.home));
+    f.v.unlink_amazon_charge(charge).unwrap();
+    assert_eq!((f.cat(charge), f.note(charge)), (None, String::new()));
+    assert_eq!([f.cat(items[0]), f.cat(items[1])], [Some(f.home); 2]);
+}
+
+/// The charge was filed before the order came in.
+#[test]
+fn a_category_on_the_charge_moves_to_the_item_and_back() {
+    let f = fx();
+    let item = f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)])[0];
+    f.file(item, None);
+    let charge = f.add(f.giro, "2026-06-09", -1000, "Amazon", "", Some(f.home));
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(
+        (f.cat(charge), f.cat(item)),
+        (Some(f.transfer), Some(f.home))
+    );
+    f.v.unlink_amazon_charge(charge).unwrap();
+    assert_eq!((f.cat(charge), f.cat(item)), (Some(f.home), None));
+}
+
+#[test]
+fn a_refund_in_the_order_account_counts_there() {
+    let f = fx();
+    f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
+    f.refund_only(1000);
+    f.paid("08.06.2026", "-10,00 €", &[A]);
+    f.paid("20.06.2026", "+10,00 €", &[A]);
+    let charge = f.add(f.giro, "2026-06-08", -1000, "Amazon", "", None);
+    let back = f.add(f.giro, "2026-06-21", 1000, "Amazon", "", None);
+    assert_eq!(f.v.apply_amazon_links(vec![charge, back]).unwrap(), 2);
+    assert_eq!([f.cat(charge), f.cat(back)], [Some(f.transfer); 2]);
+    assert_eq!(f.sums(), [0, 0, 0]);
+    f.fetch();
+    assert_eq!(f.sums(), [0, 0, 0]);
+}
+
+/// What the order cost counts, also when a balance paid a part of it; a discount makes it cheaper.
+#[test]
+fn an_order_counts_in_full_and_a_discount_lowers_it() {
+    let f = fx();
+    f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
+    let charge = f.charge("2026-06-10", -800);
+    f.v.link_amazon_charge(charge, vec![A.into()]).unwrap();
+    assert_eq!(f.sums(), [0, -1000, 200]);
+    let f = fx();
+    let rest = "Versand und Rabatte";
+    let rows = f.order(
+        A,
+        "2026-06-08",
+        &[("Kabel", -1000, f.sport), (rest, 200, f.home)],
+    );
+    f.v.db()
+        .unwrap()
+        .execute(
+            "UPDATE transactions SET external_id = 'amazon-item:' || ?2 || ':rest' WHERE id = ?1",
+            params![rows[1], A],
+        )
+        .unwrap();
+    let charge = f.charge("2026-06-08", -800);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(f.sums(), [0, -800, 0]);
+}
+
+/// The order's booking without a name takes the items Amazon shows for it.
+#[test]
+fn an_order_booking_without_a_name_takes_the_items() {
+    let f = fx();
+    let rest = "Difference (shipping costs, coupon etc.)";
+    let rows = f.order(
+        A,
+        "2026-06-08",
+        &[("Halter", -1797, f.sport), (rest, -49650, f.home)],
+    );
+    let charge = f.charge("2026-06-08", -51447);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    let before = f.sums();
+    for _ in 0..2 {
+        f.read(A, &[("Halter", "17,97 €"), ("Ladestation", "490,00 €")]);
+        f.fetch();
+        assert_eq!(
+            f.parts(rows[1]),
+            [
+                (Some(f.home), -49000, "Ladestation".to_string()),
+                (Some(f.home), -650, rest.to_string()),
+            ]
+        );
+        assert_eq!(
+            (f.sums(), f.cat(charge)),
+            (before.clone(), Some(f.transfer))
+        );
+    }
+    f.v.unlink_amazon_charge(charge).unwrap();
+    assert_eq!((f.parts(rows[1]), f.cat(rows[1])), (vec![], Some(f.home)));
+}
+
+/// An order account that lacks a part of the order cannot stand for the charge.
+#[test]
+fn a_charge_counts_when_the_order_account_lacks_an_item() {
+    let f = fx();
+    f.add(f.orders, "2026-06-08", -1000, A, "Kabel", Some(f.sport));
+    let contra = format!("Amazon contra {A}");
+    f.add(f.orders, "2026-06-08", 3000, A, &contra, Some(f.transfer));
+    let charge = f.charge("2026-06-08", -3000);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(f.parts(charge).len(), 2);
+}
+
+/// A split of the user's own stays where it is.
+#[test]
+fn a_charge_the_user_split_is_not_turned() {
+    let f = fx();
+    f.by_charge();
+    f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
+    let charge = f.charge("2026-06-08", -1000);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    let part = |category, amount_cents| TransactionSplitInput {
+        uuid: None,
+        category_id: Some(category),
+        amount_cents,
+        note: String::new(),
+    };
+    let own = vec![part(f.sport, -400), part(f.home, -600)];
+    f.v.set_transaction_splits(charge, own).unwrap();
+    f.turn();
+    assert_eq!(f.parts(charge).len(), 2);
+}
+
+/// The budget counted the charge's account: from now on the items are in the order account.
+#[test]
+fn the_budget_counts_the_order_account_too() {
+    let f = fx();
+    let settings = crate::models::EnvelopeSettings {
+        start_year: 2026,
+        start_month: 6,
+        start_balance_cents: 0,
+        account_ids: vec![f.giro],
+        income: vec![],
+    };
+    f.v.save_envelope_settings(settings).unwrap();
+    // paid from an account outside the budget: nothing to add yet
+    let accounts = || f.v.envelope_settings().unwrap().unwrap().account_ids;
+    const C: &str = "302-3333333-3333333";
+    let contra = format!("Amazon contra {C}");
+    f.add(f.orders, "2026-05-08", -700, C, "Buch", Some(f.home));
+    f.add(f.orders, "2026-05-08", 700, C, &contra, Some(f.transfer));
+    let card = {
+        let db = f.v.db().unwrap();
+        db.execute(
+            "INSERT INTO accounts(group_id, external_ref, name, kind, currency)
+             SELECT group_id, 'card', 'Karte', 'credit_card', 'EUR' FROM accounts WHERE id = ?1",
+            [f.giro],
+        )
+        .unwrap();
+        db.last_insert_rowid()
+    };
+    let other = f.add(card, "2026-05-08", -700, "Amazon", "", None);
+    f.v.apply_amazon_links(vec![other]).unwrap();
+    assert_eq!((f.cat(other), accounts()), (Some(f.transfer), vec![f.giro]));
+    f.order(A, "2026-06-08", &[("Kabel", -1000, f.sport)]);
+    let charge = f.add(f.giro, "2026-06-09", -1000, "Amazon", "", None);
+    f.v.apply_amazon_links(vec![charge]).unwrap();
+    assert_eq!(accounts(), [f.giro, f.orders]);
+    let june = f.v.envelope_months(2026, 6, 1).unwrap().remove(0);
+    let spent = |id| {
+        june.rows
+            .iter()
+            .find(|r| r.category_id == id)
+            .unwrap()
+            .activity_cents
+    };
+    assert_eq!((spent(f.sport), spent(f.transfer)), (-1000, 0));
+    // taken out by the user: stays out
+    let mut settings = f.v.envelope_settings().unwrap().unwrap();
+    settings.account_ids = vec![f.giro];
+    f.v.save_envelope_settings(settings).unwrap();
+    f.order(B, "2026-06-20", &[("Lampe", -500, f.home)]);
+    f.add(f.giro, "2026-06-20", -500, "Amazon", "", None);
+    f.fetch();
+    assert_eq!(accounts(), [f.giro]);
 }

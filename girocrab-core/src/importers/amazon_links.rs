@@ -1,14 +1,15 @@
 //! Links the orders of an Amazon account to the charges on the bank account or card.
 //!
-//! The charge is the money: it takes the items of its order as split parts, each with its
-//! category, and names them in its note. The order's own bookings become neutral in return, so
-//! nothing counts twice and no sum changes. What Amazon's payment history says (day, amount,
-//! orders of each charge) decides; without it the order total does. Only a match that is
-//! unique both ways is made, everything else stays open for the user.
+//! An order account that offsets its orders books them in full: its items are the spending, each
+//! with its category, and the charge and the offset are the two sides of a transfer. Without an
+//! offset (or with an item missing) the charge has to count instead: it takes the items as split
+//! parts and the order's own bookings become neutral. Either way nothing counts twice, and the
+//! charge names the items in its note. What Amazon's payment history says (day, amount, orders of
+//! each charge) decides; without it the order total does. Only a match that is unique both ways
+//! is made, everything else stays open for the user.
 //!
 //! The state is a JSON document in `settings` (not merged between devices): the splits, notes
-//! and categories it leads to sync like any other edit, and a charge that already has them is
-//! never changed again.
+//! and categories it leads to sync like any other edit.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
@@ -55,7 +56,7 @@ struct State {
     /// Charges the user took the link from: never linked again on their own.
     #[serde(default)]
     unlinked: BTreeSet<i64>,
-    /// Order booking -> the category it had before it became neutral.
+    /// Order booking -> the category it had before linking changed it.
     #[serde(default)]
     categories: BTreeMap<i64, Option<i64>>,
 }
@@ -71,8 +72,14 @@ struct Paid {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Link {
     orders: Vec<String>,
-    /// Order bookings that became neutral.
+    /// Order bookings that linking changed.
     rows: Vec<i64>,
+    /// The order's bookings count and the charge is a transfer, not the other way round.
+    #[serde(default)]
+    by_order: bool,
+    /// The bookings that count for this charge -> the category linking gave them.
+    #[serde(default)]
+    carried: BTreeMap<i64, Option<i64>>,
     /// The charge's category before; `changed` = it was replaced.
     category: Option<i64>,
     changed: bool,
@@ -104,6 +111,7 @@ struct OrderRows {
 
 struct Charge {
     id: i64,
+    account_id: i64,
     account: String,
     date: String,
     cents: i64,
@@ -125,6 +133,8 @@ struct Expected {
 }
 
 struct Book {
+    /// The order account, if the totals count it.
+    account: Option<i64>,
     orders: HashMap<String, OrderRows>,
     charges: Vec<Charge>,
     roles: HashMap<i64, CategoryRole>,
@@ -342,25 +352,36 @@ impl Book {
             .into_iter()
             .map(|(id, (role, _))| (id, role))
             .collect();
+        let carried: HashSet<i64> = state
+            .links
+            .values()
+            .flat_map(|l| l.carried.keys().copied())
+            .collect();
+        let mut account = None;
         let mut orders: HashMap<String, OrderRows> = HashMap::new();
-        let mut st = db.prepare(
+        let mut st = db.prepare(&format!(
             "SELECT t.id, t.external_id, t.booking_date, t.amount_cents, t.counterparty,
-                    t.purpose, t.category_id
+                    t.purpose, t.category_id, a.id, {}
                FROM transactions t
                JOIN accounts a ON a.id = t.account_id
+               LEFT JOIN user_groups g ON g.uuid = a.user_group_uuid AND g.deleted_ms IS NULL
                JOIN bank_connections c ON c.id = a.connection_id
               WHERE c.connector = 'amazon-orders' AND a.external_ref = 'amazon-orders-' || c.id
                 AND t.deleted_ms IS NULL AND a.deleted_ms IS NULL
               ORDER BY t.booking_date, t.id",
-        )?;
+            crate::vault::accounts::IN_TOTAL_SQL
+        ))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let (id, ext, date, cents): (i64, String, String, i64) =
                 (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             let (name, purpose): (String, String) = (r.get(4)?, r.get(5)?);
+            if r.get(8)? {
+                account = Some(r.get(7)?);
+            }
             let category = match state.categories.get(&id) {
-                Some(before) => *before,
-                None => r.get(6)?,
+                Some(before) if !carried.contains(&id) => *before,
+                _ => r.get(6)?,
             };
             let Some(code) = CODE
                 .find(&ext)
@@ -431,7 +452,7 @@ impl Book {
             "SELECT t.id, a.name, t.booking_date, t.amount_cents, t.category_id,
                     t.category_source = 'manual',
                     EXISTS(SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id),
-                    t.note, t.counterparty || ' ' || t.purpose
+                    t.note, t.counterparty || ' ' || t.purpose, a.id
                FROM transactions t JOIN accounts a ON a.id = t.account_id
               WHERE {} AND NOT {} AND a.kind <> 'order' AND t.amount_cents <> 0
                 AND upper(t.currency) IN ('', 'EUR')
@@ -452,6 +473,7 @@ impl Book {
                 let text: String = r.get(8)?;
                 Ok(Charge {
                     id: r.get(0)?,
+                    account_id: r.get(9)?,
                     account: r.get(1)?,
                     date: r.get(2)?,
                     cents: r.get(3)?,
@@ -467,6 +489,7 @@ impl Book {
             })?
             .collect::<Result<_, _>>()?;
         Ok(Self {
+            account,
             orders,
             charges,
             roles,
@@ -791,7 +814,7 @@ impl Book {
             .collect()
     }
 
-    /// Makes `charge` the booking of these orders.
+    /// Links `charge` to these orders.
     fn link(
         &self,
         db: &Connection,
@@ -800,56 +823,246 @@ impl Book {
         orders: &[String],
     ) -> CoreResult<()> {
         let parts = self.parts_for(orders, charge.cents);
-        let neutral = self.neutral_for(db, charge.category, orders)?;
         let mut link = Link {
             orders: orders.to_vec(),
             category: charge.category,
             ..Default::default()
         };
-        if self.takes_items(charge)
-            && let Some(lines) = self.lines(charge, orders, charge.category, neutral)
-        {
-            write_lines(db, charge, &lines)?;
-            link.changed = true;
-        }
         if charge.note.trim().is_empty() {
             link.note = note_for(&parts, orders);
             write_note(db, charge.id, &link.note)?;
         }
-        self.neutralise(db, &mut state.categories, charge, &mut link)?;
         state.unlinked.remove(&charge.id);
+        state.links.insert(charge.id, link.clone());
+        if self.carry(db, state, charge)? {
+            return Ok(());
+        }
+        let neutral = self.neutral_for(db, charge.category, orders)?;
+        if self.takes_items(charge)
+            && let Some(lines) = self.lines(charge, orders, charge.category, neutral)
+        {
+            write_lines(db, &charge.target(), &lines)?;
+            link.changed = true;
+        }
+        self.neutralise(db, state, charge, &mut link)?;
         state.links.insert(charge.id, link);
         Ok(())
     }
 
-    /// Makes the order bookings the linked charge stands for neutral, each one once.
+    /// The order bookings that count instead of the charge, each with its lines; `None` = the
+    /// order account does not have all of it, or the user split the charge in another way.
+    fn carriers(
+        &self,
+        db: &Connection,
+        state: &State,
+        charge: &Charge,
+        neutral: i64,
+    ) -> CoreResult<Option<BTreeMap<i64, Vec<TransactionSplitInput>>>> {
+        let link = &state.links[&charge.id];
+        let known: Option<Vec<&OrderRows>> =
+            link.orders.iter().map(|o| self.orders.get(o)).collect();
+        let Some(known) = known.filter(|_| self.account.is_some()) else {
+            return Ok(None);
+        };
+        let mut parts = self.parts_for(&link.orders, charge.cents);
+        parts.retain(|p| p.cents != 0);
+        let others = || state.links.iter().filter(|(id, _)| **id != charge.id);
+        if charge.cents > 0 {
+            let same = |p: &&Part| p.cents == charge.cents;
+            let used: HashSet<i64> = others()
+                .flat_map(|(_, l)| l.carried.keys().copied())
+                .collect();
+            let row = known
+                .iter()
+                .flat_map(|o| &o.refunds)
+                .filter(same)
+                .find(|r| !used.contains(&r.row));
+            let offset = known.iter().flat_map(|o| &o.contras);
+            let (Some(row), true) = (row, offset.into_iter().any(|c| c.cents == -charge.cents))
+            else {
+                return Ok(None);
+            };
+            parts[0].row = row.row;
+        } else {
+            let whole = known.iter().all(|o| {
+                o.parts.iter().all(|p| p.row != 0) && o.contras.iter().any(|c| c.cents > 0)
+            });
+            let total: i64 = known.iter().flat_map(|o| &o.parts).map(|p| p.cents).sum();
+            if !whole || parts.is_empty() || total > charge.cents {
+                return Ok(None);
+            }
+        }
+        // bookings another charge counts for already
+        let held: HashSet<i64> = others()
+            .filter(|(_, l)| !l.by_order)
+            .flat_map(|(_, l)| l.rows.iter().copied())
+            .collect();
+        if parts.iter().any(|p| held.contains(&p.row)) {
+            return Ok(None);
+        }
+        let now = current_lines(db, &charge.target())?;
+        let own = charge.category.filter(|_| !self.neutral(charge.category));
+        let categories: Vec<Option<i64>> = if charge.split {
+            // the parts linking made, with the categories they have by now
+            let mut left = now;
+            let mut found = Vec::new();
+            for p in &parts {
+                let same = |l: &TransactionSplitInput| l.amount_cents == p.cents;
+                let at = left
+                    .iter()
+                    .position(|l| same(l) && l.note == p.title)
+                    .or_else(|| left.iter().position(same));
+                let Some(at) = at else { return Ok(None) };
+                found.push(left.remove(at).category_id.or(p.category));
+            }
+            if !left.is_empty() {
+                return Ok(None);
+            }
+            found
+        } else if own.is_some() && (link.changed || link.by_order || charge.manual) {
+            // what the user says about the charge is about its items
+            vec![own; parts.len()]
+        } else if link.changed && charge.category.is_some() {
+            // made neutral by the user, or bought and returned
+            vec![charge.category; parts.len()]
+        } else {
+            let lines = self.lines(charge, &link.orders, charge.category, Some(neutral));
+            match lines {
+                Some(lines) => lines.into_iter().map(|l| l.category_id).collect(),
+                // money back nobody knows the category of: as neutral as the charge was
+                None => vec![charge.category; parts.len()],
+            }
+        };
+        let mut chosen: HashMap<(i64, &str), Option<i64>> = HashMap::new();
+        for (p, c) in parts.iter().zip(categories) {
+            chosen.entry((p.row, p.title.as_str())).or_insert(c);
+        }
+        let mut out: BTreeMap<i64, Vec<TransactionSplitInput>> = BTreeMap::new();
+        if charge.cents > 0 {
+            let category = chosen.into_values().next().flatten();
+            out.insert(parts[0].row, vec![line(category, &parts[0])]);
+            return Ok(Some(out));
+        }
+        // the bookings keep their own amounts: a charge can be less (paid with a balance)
+        let all = || known.iter().flat_map(|o| &o.parts);
+        for p in all().filter(|p| p.cents < 0 && parts.iter().any(|c| c.row == p.row)) {
+            let category = chosen.get(&(p.row, p.title.as_str())).copied();
+            let category = category.unwrap_or(p.category);
+            out.entry(p.row).or_default().push(line(category, p));
+        }
+        // a discount lowers the price of what was bought, it is no income of its own
+        let main = out.values().flatten().min_by_key(|l| l.amount_cents);
+        let main = main.and_then(|l| l.category_id);
+        for p in all().filter(|p| p.cents > 0 && !held.contains(&p.row)) {
+            out.insert(p.row, vec![line(main.or(p.category), p)]);
+        }
+        Ok(Some(out))
+    }
+
+    /// Makes the order's bookings count and the charge a transfer. Returns whether the order
+    /// account can do that; if not, nothing has changed.
+    fn carry(&self, db: &Connection, state: &mut State, charge: &Charge) -> CoreResult<bool> {
+        let link = &state.links[&charge.id];
+        let own = link.category.filter(|_| self.neutral(link.category));
+        let Some(neutral) = self.neutral_for(db, own, &link.orders)? else {
+            return Ok(false);
+        };
+        let Some(rows) = self.carriers(db, state, charge, neutral)? else {
+            return Ok(false);
+        };
+        // the user cleared the charge: nothing to say about the items
+        let cleared = link.by_order && !charge.split && charge.category.is_none();
+        let rows = if cleared { BTreeMap::new() } else { rows };
+        let first = !self.charges.iter().any(|c| {
+            c.account_id == charge.account_id && state.links.get(&c.id).is_some_and(|l| l.by_order)
+        });
+        let taken: HashSet<i64> = state
+            .links
+            .iter()
+            .filter(|(id, _)| **id != charge.id)
+            .flat_map(|(_, l)| l.carried.keys().copied())
+            .collect();
+        let mut link = state.links[&charge.id].clone();
+        for (row, lines) in rows {
+            // the order's other charge has seen to it
+            if taken.contains(&row) {
+                continue;
+            }
+            let target = Target::load(db, row)?;
+            let known = state.categories.contains_key(&row);
+            // a split of the user's own stays
+            if target.split && !known {
+                continue;
+            }
+            if !known {
+                state.categories.insert(row, target.category);
+                link.rows.push(row);
+            }
+            let category = lines[0].category_id;
+            if lines.len() > 1 || target.split || target.category != category {
+                write_lines(db, &target, &lines)?;
+            }
+            if let [only] = lines.as_slice() {
+                name_row(db, row, &only.note)?;
+            }
+            link.carried.insert(row, category);
+        }
+        if charge.split {
+            crate::planning::store_splits(db, charge.id, &[])?;
+        }
+        if charge.split || charge.category != Some(neutral) {
+            crate::vault::bookings::write_manual_category(db, charge.id, Some(neutral))?;
+        }
+        link.changed = true;
+        link.by_order = true;
+        self.neutralise(db, state, charge, &mut link)?;
+        state.links.insert(charge.id, link);
+        if first && let Some(account) = self.account {
+            // the budget has to see the items where it saw the charge
+            crate::envelopes::count_with(db, charge.account_id, account)?;
+        }
+        Ok(true)
+    }
+
+    /// Makes the bookings of the order that must not count neutral, each one once: the offset,
+    /// and the items when the charge counts.
     /// Returns whether there were any.
     fn neutralise(
         &self,
         db: &Connection,
-        categories: &mut BTreeMap<i64, Option<i64>>,
+        state: &mut State,
         charge: &Charge,
         link: &mut Link,
     ) -> CoreResult<bool> {
+        let others = state.links.iter().filter(|(id, _)| **id != charge.id);
+        let mut counting: HashSet<i64> = others
+            .flat_map(|(_, l)| l.carried.keys().copied())
+            .collect();
+        counting.extend(link.carried.keys());
+        let categories = &mut state.categories;
         let known = link.rows.len();
         if let Some(neutral) = self.neutral_for(db, link.category, &link.orders)? {
             let order_rows = || link.orders.iter().filter_map(|o| self.orders.get(o));
             let parts = self.parts_for(&link.orders, charge.cents);
-            let mut rows: BTreeSet<i64> = parts.iter().map(|p| p.row).collect();
-            rows.remove(&0);
-            if charge.cents < 0 {
+            let mut rows: BTreeSet<i64> = BTreeSet::new();
+            if !link.by_order {
+                rows.extend(parts.iter().map(|p| p.row));
+                rows.remove(&0);
+            }
+            if charge.cents < 0 && !link.by_order {
                 let discounts = order_rows().flat_map(|o| &o.parts).filter(|p| p.cents > 0);
                 rows.extend(discounts.map(|p| p.row));
-            } else {
+            } else if charge.cents > 0 {
                 let same = order_rows()
                     .flat_map(|o| &o.refunds)
                     .filter(|r| r.cents == charge.cents);
-                rows.extend(same.map(|r| r.row));
+                // the import has it twice: only one of them counts
+                rows.extend(same.map(|r| r.row).filter(|r| !counting.contains(r)));
             }
             // an offset with a category would count next to the charge
             let offsets = order_rows()
                 .flat_map(|o| &o.contras)
-                .filter(|c| c.category.is_some())
+                .filter(|c| c.category.is_some() || link.by_order)
                 .filter(|c| match charge.cents > 0 {
                     true => c.cents == -charge.cents,
                     false => c.cents > 0 || c.cents == charge.cents,
@@ -864,6 +1077,9 @@ impl Book {
                     [row],
                     |r| r.get(0),
                 )?;
+                if self.neutral(before) && link.by_order {
+                    continue;
+                }
                 categories.insert(row, before);
                 link.rows.push(row);
                 crate::vault::bookings::write_manual_category(db, row, Some(neutral))?;
@@ -982,23 +1198,77 @@ fn note_for(parts: &[Part], orders: &[String]) -> String {
     }
 }
 
-/// Several lines split the charge, a single one is its category.
-fn write_lines(
-    db: &Connection,
-    charge: &Charge,
-    lines: &[TransactionSplitInput],
-) -> CoreResult<()> {
+/// A booking that takes lines: the charge or one of the order.
+struct Target {
+    id: i64,
+    cents: i64,
+    category: Option<i64>,
+    split: bool,
+}
+
+impl Target {
+    fn load(db: &Connection, id: i64) -> CoreResult<Self> {
+        let (cents, category) = db.query_row(
+            "SELECT amount_cents, category_id FROM transactions WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let split = crate::planning::is_split(db, id)?;
+        Ok(Self {
+            id,
+            cents,
+            category,
+            split,
+        })
+    }
+}
+
+impl Charge {
+    fn target(&self) -> Target {
+        Target {
+            id: self.id,
+            cents: self.cents,
+            category: self.category,
+            split: self.split,
+        }
+    }
+}
+
+fn line(category_id: Option<i64>, p: &Part) -> TransactionSplitInput {
+    TransactionSplitInput {
+        uuid: None,
+        category_id,
+        amount_cents: p.cents,
+        note: p.title.clone(),
+    }
+}
+
+/// Notes what an order booking without a name of its own turned out to be.
+fn name_row(db: &Connection, row: i64, title: &str) -> CoreResult<()> {
+    let (purpose, note): (String, String) = db.query_row(
+        "SELECT purpose, note FROM transactions WHERE id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if note.is_empty() && purpose.starts_with("Difference") && clean(&purpose) != title {
+        write_note(db, row, title)?;
+    }
+    Ok(())
+}
+
+/// Several lines split the booking, a single one is its category.
+fn write_lines(db: &Connection, to: &Target, lines: &[TransactionSplitInput]) -> CoreResult<()> {
     if lines.len() > 1 {
-        crate::planning::validate_splits(charge.cents, lines)?;
-        crate::planning::check_splittable(db, charge.id)?;
-        crate::planning::store_splits(db, charge.id, lines)?;
-        crate::planning::enforce_split_rules_for(db, charge.id)?;
+        crate::planning::validate_splits(to.cents, lines)?;
+        crate::planning::check_splittable(db, to.id)?;
+        crate::planning::store_splits(db, to.id, lines)?;
+        crate::planning::enforce_split_rules_for(db, to.id)?;
     } else {
-        if charge.split {
-            crate::planning::store_splits(db, charge.id, &[])?;
+        if to.split {
+            crate::planning::store_splits(db, to.id, &[])?;
         }
         let category = lines.first().and_then(|l| l.category_id);
-        crate::vault::bookings::write_manual_category(db, charge.id, category)?;
+        crate::vault::bookings::write_manual_category(db, to.id, category)?;
     }
     Ok(())
 }
@@ -1016,21 +1286,25 @@ fn refresh(db: &Connection, state: &mut State) -> CoreResult<()> {
         }
         let uncategorised = charge.category.is_none() && !charge.split;
         let neutral = book.neutral_for(db, link.category, &link.orders)?;
-        if (link.changed || uncategorised)
+        if !link.by_order
+            && (link.changed || uncategorised)
             && crate::planning::check_splittable(db, charge.id).is_ok()
             && let Some(new) = book.lines(charge, &link.orders, link.category, neutral)
         {
-            let now = current_lines(db, charge)?;
-            let same = |l: &Vec<TransactionSplitInput>| {
-                l.len() == now.len()
-                    && l.iter().zip(&now).all(|(a, b)| {
-                        (a.category_id, a.amount_cents, &a.note)
-                            == (b.category_id, b.amount_cents, &b.note)
-                    })
-            };
-            if let Some(lines) = merge_lines(&now, new).filter(|l| !same(l)) {
-                write_lines(db, charge, &lines)?;
-                link.changed = true;
+            link.changed |= update_lines(db, &charge.target(), new)?;
+        }
+        // an amount without a name in the order account turns out to be several items
+        let parts = link.orders.iter().filter_map(|o| book.orders.get(o));
+        let parts: Vec<&Part> = parts.flat_map(|o| &o.parts).collect();
+        for row in link.carried.keys() {
+            let lines = parts.iter().filter(|p| p.row == *row);
+            let lines: Vec<_> = lines.map(|p| line(p.category, p)).collect();
+            match lines.as_slice() {
+                [] => {}
+                [only] => name_row(db, *row, &only.note)?,
+                _ => {
+                    update_lines(db, &Target::load(db, *row)?, lines)?;
+                }
             }
         }
         let note = note_for(&book.parts_for(&link.orders, charge.cents), &link.orders);
@@ -1042,7 +1316,23 @@ fn refresh(db: &Connection, state: &mut State) -> CoreResult<()> {
     Ok(())
 }
 
-fn current_lines(db: &Connection, charge: &Charge) -> CoreResult<Vec<TransactionSplitInput>> {
+/// Gives a booking its new lines, unless the user has changed it. Returns whether it changed.
+fn update_lines(db: &Connection, to: &Target, new: Vec<TransactionSplitInput>) -> CoreResult<bool> {
+    let now = current_lines(db, to)?;
+    let same = |l: &Vec<TransactionSplitInput>| {
+        l.len() == now.len()
+            && l.iter().zip(&now).all(|(a, b)| {
+                (a.category_id, a.amount_cents, &a.note) == (b.category_id, b.amount_cents, &b.note)
+            })
+    };
+    let Some(lines) = merge_lines(&now, new).filter(|l| !same(l)) else {
+        return Ok(false);
+    };
+    write_lines(db, to, &lines)?;
+    Ok(true)
+}
+
+fn current_lines(db: &Connection, charge: &Target) -> CoreResult<Vec<TransactionSplitInput>> {
     if !charge.split {
         return Ok(vec![TransactionSplitInput {
             uuid: None,
@@ -1136,6 +1426,16 @@ fn write_note(db: &Connection, id: i64, note: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// Charges that are a transfer because their linked order counts: no habit of the user's.
+pub(crate) fn payments_of_orders(db: &Connection) -> HashSet<i64> {
+    // an unreadable state is reported by the plan, not by every suggestion
+    let links = load(db).unwrap_or_default().links.into_iter();
+    links
+        .filter(|(_, l)| l.by_order)
+        .map(|(id, _)| id)
+        .collect()
+}
+
 /// Links the unique matches after a fetch, once the user has accepted matches before.
 pub(crate) fn after_fetch(db: &Connection) -> CoreResult<()> {
     // an unreadable state is reported by the plan, not by every bank's fetch
@@ -1155,8 +1455,20 @@ fn link_matches(db: &Connection, state: &mut State, only: Option<&[i64]>) -> Cor
     if only.is_none() {
         // a refund can be booked in the order account after its charge was linked
         for charge in &book.charges {
-            if let Some(link) = state.links.get_mut(&charge.id) {
-                changed |= book.neutralise(db, &mut state.categories, charge, link)?;
+            let Some(link) = state.links.get(&charge.id) else {
+                continue;
+            };
+            // linked by an older version, or before the order account had all of it; or the
+            // user has filed the charge since
+            let settled = link.by_order && book.neutral(charge.category);
+            if !settled && book.carry(db, state, charge)? {
+                changed = true;
+                continue;
+            }
+            let mut link = state.links[&charge.id].clone();
+            if book.neutralise(db, state, charge, &mut link)? {
+                state.links.insert(charge.id, link);
+                changed = true;
             }
         }
     }
@@ -1295,7 +1607,21 @@ impl Vault {
             write_note(&tx, booking_id, "")?;
         }
         for row in link.rows {
+            // the refund of another charge by now
+            if state.links.values().any(|l| l.carried.contains_key(&row)) {
+                continue;
+            }
             if let Some(before) = state.categories.remove(&row) {
+                let now = Target::load(&tx, row)?;
+                if let Some(given) = link.carried.get(&row) {
+                    // filed by the user since: stays
+                    if !now.split && now.category != *given {
+                        continue;
+                    }
+                    if now.split {
+                        crate::planning::store_splits(&tx, row, &[])?;
+                    }
+                }
                 crate::vault::bookings::write_manual_category(&tx, row, before)?;
             }
         }

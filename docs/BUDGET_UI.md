@@ -26,6 +26,8 @@ Nur EUR-Buchungen der gewählten Konten ab dem ersten Monat, und zwar genau die,
 (`balances::counts_sql`), mit ihren gespeicherten Beträgen und aufgeteilt nach Teilbeträgen. Deshalb ergeben „Noch zu
 verteilen“, alle Reste und zurückgehaltene Einnahmen zusammen den Kontostand. Die Verrechnung von Erstattungen (`ERSTATTUNGEN_UI.md`) wirkt
 hier nicht: Eine Erstattung zählt in dem Monat, in dem sie eingeht.
+Ein Bestellkonto, das in die Summen eingeht, gehört dazu: Dort stehen die Artikel, deren Abbuchung nur eine Umbuchung ist
+(`AMAZON_ZUORDNUNG_UI.md`).
 
 ## Speicherung
 Ein JSON-Dokument unter `envelopes.plan` in der Tabelle `settings` des verschlüsselten Tresors, keine Schemaänderung. Monate

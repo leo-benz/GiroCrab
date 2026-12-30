@@ -14597,17 +14597,6 @@
         }
       }
     },
-    "Die Abbuchung wird nach den Artikeln der Bestellung aufgeteilt und bekommt deren Kategorien. Die Artikel im Bestellkonto werden dafür neutral, damit nichts doppelt zählt. Neue eindeutige Abbuchungen ordnet GiroCrab danach bei jedem Abruf selbst zu." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The charge is split by the items of the order and takes their categories. The items in the order account become neutral in return, so nothing counts twice. After that, GiroCrab links new unique charges itself with every sync."
-          }
-        }
-      }
-    },
     "Die Advanzia-API hat den Abruf abgelehnt. Bitte erneut anmelden oder den Abruf wiederholen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21767,6 +21756,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chosen folder"
+          }
+        }
+      }
+    },
+    "Gezählt wird jeder Kauf einmal: Hat das Bestellkonto eine Gegenbuchung, zählen die Artikel dort mit ihren Kategorien, und die Abbuchung wird zur Umbuchung. Sonst wird die Abbuchung nach den Artikeln aufgeteilt. Neue eindeutige Abbuchungen ordnet GiroCrab danach bei jedem Abruf selbst zu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every purchase counts once: if the order account has an offsetting entry, the items count there with their categories and the charge becomes a transfer. Otherwise the charge is split by the items. After that, GiroCrab links new unique charges itself with every sync."
           }
         }
       }

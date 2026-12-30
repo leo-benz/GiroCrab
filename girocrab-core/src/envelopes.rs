@@ -161,6 +161,22 @@ fn store(db: &Connection, plan: &Plan) -> CoreResult<()> {
     Vault::set_setting_inner(db, PLAN_KEY, &json)
 }
 
+/// Lets the budget count `account` too if it counts `beside`: what was spent there is booked in
+/// `account` from now on, and a transfer between the two.
+pub(crate) fn count_with(db: &Connection, beside: i64, account: i64) -> CoreResult<()> {
+    let Some(mut plan) = load(db)? else {
+        return Ok(());
+    };
+    let accounts = &mut plan.settings.accounts;
+    if !accounts.contains(&beside) || accounts.contains(&account) {
+        return Ok(());
+    }
+    accounts.push(account);
+    accounts.sort_unstable();
+    plan.settings_ms = stamp(plan.settings_ms);
+    store(db, &plan)
+}
+
 /// Deleted category → the live one it was combined into. Its envelope goes along, like its
 /// bookings. Only applied while computing: the document keeps both, or two devices that combine
 /// at different times would count an amount twice.

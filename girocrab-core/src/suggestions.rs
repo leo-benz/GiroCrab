@@ -15,7 +15,9 @@
 //! outside them the rule left the booking out on purpose. Search-expression
 //! rules keep such limits inside the expression, so their bookings never vote.
 //! Split bookings, bookings between own accounts and those of deleted accounts
-//! are left out. Targets are what "Ohne Kategorie" lists: no category, no
+//! are left out, and so is a charge that is only the payment of a linked order:
+//! linking filed it, not the user. An item in an order account is never offered
+//! a transfer category, which its merchant's charges have. Targets are what "Ohne Kategorie" lists: no category, no
 //! split, no transfer.
 //!
 //! Stages, most specific first:
@@ -45,7 +47,7 @@ use rusqlite::Connection;
 use crate::error::{CoreError, CoreResult};
 use crate::iban::normalize_iban;
 use crate::merchants::{BundledMerchant, FlowKind, MerchantKind, MerchantRules};
-use crate::models::{CategorySource, MatchKind, Rule};
+use crate::models::{CategoryRole, CategorySource, MatchKind, Rule};
 use crate::vault::Vault;
 
 mod eval;
@@ -155,6 +157,10 @@ pub(crate) struct History {
     text: similar::TextIndex,
     /// Keyword and regex rules by id (their limits decide which votes count).
     rules: HashMap<i64, Rule>,
+    /// Categories that make a booking a transfer.
+    neutral: HashSet<i64>,
+    /// Accounts whose bookings are orders, never the payment of one.
+    orders: HashSet<i64>,
 }
 
 /// Key a merchant can be matched by; `None` for a payment service with
@@ -242,6 +248,7 @@ impl History {
     fn build(
         rows: Vec<Row>,
         rules: HashMap<i64, Rule>,
+        (neutral, orders): (HashSet<i64>, HashSet<i64>),
         own_ibans: &HashSet<String>,
         merchants: &MerchantRules,
     ) -> Self {
@@ -282,6 +289,8 @@ impl History {
             by_iban,
             text: similar::TextIndex::build(texts),
             rules,
+            neutral,
+            orders,
         }
     }
 
@@ -296,8 +305,10 @@ impl History {
         limits: Limits,
         skip: impl Fn(&Vote) -> bool,
     ) -> Option<CategorySuggestion> {
+        let order = self.orders.contains(&t.account_id);
         let admit = |v: &&Vote| {
             !skip(v)
+                && !(order && self.neutral.contains(&v.category_id))
                 && v.rule_id.is_none_or(|id| {
                     self.rules
                         .get(&id)
@@ -413,7 +424,18 @@ impl Vault {
         if let Some(history) = self.suggestions.get(stamp) {
             return Ok(history);
         }
-        let rows = read_rows(&db)?;
+        let mut rows = read_rows(&db)?;
+        let paid = crate::importers::amazon_links::payments_of_orders(&db);
+        rows.retain(|r| !paid.contains(&r.id));
+        let neutral = Vault::category_roles(&db)?
+            .into_iter()
+            .filter(|(_, (role, _))| *role == CategoryRole::Neutral)
+            .map(|(id, _)| id)
+            .collect();
+        let orders = db
+            .prepare("SELECT id FROM accounts WHERE kind = 'order'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         let rules = Vault::load_rules(&db)?
             .into_iter()
             .filter(|r| matches!(r.match_kind, MatchKind::Keyword | MatchKind::Regex))
@@ -424,7 +446,13 @@ impl Vault {
         // inside an open transaction a rollback would not lower the count
         let keep = db.is_autocommit();
         drop(db);
-        let history = Arc::new(History::build(rows, rules, &own_ibans, &merchants));
+        let history = Arc::new(History::build(
+            rows,
+            rules,
+            (neutral, orders),
+            &own_ibans,
+            &merchants,
+        ));
         if keep {
             self.suggestions.put(stamp, history.clone());
         }

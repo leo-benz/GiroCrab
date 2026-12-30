@@ -56,17 +56,19 @@ extension AppModel {
     }
 
     /// Accounts an envelope budget can cover: money in EUR. A loan or a depot holds none to assign.
+    /// An order account in the totals has the items whose charges are transfers.
     var envelopeAccounts: [Account] {
         allAccounts.filter {
             !$0.isArchived && ($0.currency.isEmpty || $0.currency.uppercased() == "EUR")
-                && ![.brokerage, .loan, .order, .buildingSavings].contains($0.kind)
+                && ![.brokerage, .loan, .buildingSavings].contains($0.kind)
+                && ($0.kind != .order || $0.inTotal)
         }
     }
 
     /// First settings: the everyday accounts. Income is every category with that role.
     func suggestedEnvelopeSettings(start: BudgetMonth) -> EnvelopeSettings {
         let everyday = envelopeAccounts.filter {
-            $0.inTotal && [.checking, .creditCard, .paymentService, .cash].contains($0.kind)
+            $0.inTotal && [.checking, .creditCard, .paymentService, .cash, .order].contains($0.kind)
         }
         return EnvelopeSettings(
             startYear: Int32(start.year), startMonth: UInt32(start.month), startBalanceCents: 0,

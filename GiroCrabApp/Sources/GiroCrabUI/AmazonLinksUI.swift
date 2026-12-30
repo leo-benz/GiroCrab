@@ -24,7 +24,7 @@ struct AmazonLinksSheet: View {
                     .keyboardShortcut(.cancelAction)
             }
             .padding([.horizontal, .top], 16)
-            Text("Die Abbuchung wird nach den Artikeln der Bestellung aufgeteilt und bekommt deren Kategorien. Die Artikel im Bestellkonto werden dafür neutral, damit nichts doppelt zählt. Neue eindeutige Abbuchungen ordnet GiroCrab danach bei jedem Abruf selbst zu.")
+            Text("Gezählt wird jeder Kauf einmal: Hat das Bestellkonto eine Gegenbuchung, zählen die Artikel dort mit ihren Kategorien, und die Abbuchung wird zur Umbuchung. Sonst wird die Abbuchung nach den Artikeln aufgeteilt. Neue eindeutige Abbuchungen ordnet GiroCrab danach bei jedem Abruf selbst zu.")
                 .appFont(.caption)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
