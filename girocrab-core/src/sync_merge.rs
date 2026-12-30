@@ -212,6 +212,7 @@ fn rule_target_key(
     tag_uuids: &str,
     split_category_uuid: &str,
     split_cents: i64,
+    split_share_bp: i64,
 ) -> String {
     let mut key = category_uuid.to_string();
     if !tag_uuids.is_empty() {
@@ -220,6 +221,11 @@ fn rule_target_key(
     if split_cents != 0 {
         key.push_str(&format!(
             "{SEP}split{SEP}{split_category_uuid}{SEP}{split_cents}"
+        ));
+    }
+    if split_share_bp != 0 {
+        key.push_str(&format!(
+            "{SEP}split-share{SEP}{split_category_uuid}{SEP}{split_share_bp}"
         ));
     }
     key
@@ -371,7 +377,7 @@ fn fill_missing_sync_keys(conn: &Connection, legacy_categories: bool) -> CoreRes
             min,
             max,
             account_key.as_deref(),
-            &rule_target_key(&cat_uuid, &tag_uuids, "", 0),
+            &rule_target_key(&cat_uuid, &tag_uuids, "", 0, 0),
         );
         if used.contains(&u) {
             u = Uuid::new_v4().to_string();
@@ -884,7 +890,7 @@ fn synced_state(v: &crate::vault::Vault) -> Vec<String> {
                               WHERE rule_id = r.id), r.account_id),
                     r.priority, r.enabled,
                     r.updated_ms, r.deleted_ms, r.merged_into, r.tag_uuids,
-                    r.split_category_uuid, r.split_cents
+                    r.split_category_uuid, r.split_cents, r.split_share_bp
              FROM rules r LEFT JOIN categories c ON c.id = r.category_id",
         )
         .into_iter()

@@ -1167,7 +1167,7 @@ pub struct Rule {
     #[uniffi(default)]
     #[cfg_attr(feature = "serde", serde(default))]
     pub tag_ids: Vec<i64>,
-    /// Splits the bookings the rule categorises: a fixed amount goes to another category, the
+    /// Splits the bookings the rule categorises: a fixed amount or share goes to another category, the
     /// rest to `category_id`.
     #[uniffi(default)]
     #[cfg_attr(feature = "serde", serde(default))]
@@ -1180,8 +1180,30 @@ pub struct Rule {
 pub struct RuleSplit {
     /// 0 = no category (its category was deleted): the part stays without one.
     pub category_id: i64,
-    /// Always positive; the part gets the sign of the booking.
+    /// Always positive; the part gets the sign of the booking. 0 when `share_bp` is set.
     pub amount_cents: i64,
+    /// Instead of a fixed amount: share of the booking in hundredths of a percent (5098 = 50.98 %).
+    /// 0 = fixed amount.
+    #[uniffi(default = 0)]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub share_bp: i64,
+}
+
+impl RuleSplit {
+    /// What goes to `category_id` of a booking over `amount_cents`, with its sign; a share is
+    /// rounded to the cent. `None` when nothing would be left for one of the two parts.
+    pub(crate) fn part_of(&self, amount_cents: i64) -> Option<i64> {
+        let total = i128::from(amount_cents).abs();
+        let part = if self.share_bp > 0 {
+            (total * i128::from(self.share_bp) + 5_000) / 10_000
+        } else {
+            i128::from(self.amount_cents)
+        };
+        let part = i64::try_from(part)
+            .ok()
+            .filter(|p| *p > 0 && i128::from(*p) < total)?;
+        Some(part * amount_cents.signum())
+    }
 }
 
 /// For the rule list (#580): the bookings an active rule that adds tags matches

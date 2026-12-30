@@ -380,6 +380,7 @@ object VaultSnapshotMapper {
         tagIds = row.tagIds.map { it.toString() }.toSet(),
         enabled = row.enabled,
         splitCents = row.split?.amountCents,
+        splitShareBp = row.split?.shareBp ?: 0L,
         splitCategoryId = row.split?.categoryId?.takeIf { it != 0L }?.toString(),
         minCents = row.minAmountCents,
         maxCents = row.maxAmountCents,
@@ -421,7 +422,11 @@ object VaultSnapshotMapper {
         matchCount = rule.matchCount.toUInt(),
         tagIds = rule.tagIds.map(::coreRuleId),
         split = rule.splitCents?.let { cents ->
-            CoreRuleSplit(categoryId = rule.splitCategoryId?.let(::coreRuleId) ?: 0L, amountCents = cents)
+            CoreRuleSplit(
+                categoryId = rule.splitCategoryId?.let(::coreRuleId) ?: 0L,
+                amountCents = cents,
+                shareBp = rule.splitShareBp,
+            )
         },
     )
 

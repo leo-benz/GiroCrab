@@ -494,6 +494,7 @@ fun RuleEditorDialog(
         priority = priority,
         matchCount = initial?.matchCount ?: 0,
         splitCents = initial?.splitCents,
+        splitShareBp = initial?.splitShareBp ?: 0L,
         splitCategoryId = initial?.splitCategoryId,
     )
     // The demo snapshot has no core to ask, so it can neither preview nor apply.

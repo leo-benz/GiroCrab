@@ -80,7 +80,7 @@ impl Vault {
             "SELECT r.id, r.name, IFNULL(r.category_id, 0), r.field, r.match_kind, r.pattern, r.case_sensitive,
                     r.min_amount_cents, r.max_amount_cents, {acc}, r.priority, r.enabled,
                     (SELECT count(*) FROM transactions t WHERE t.rule_id = r.id AND t.deleted_ms IS NULL),
-                    r.tag_uuids, r.split_category_uuid, r.split_cents
+                    r.tag_uuids, r.split_category_uuid, r.split_cents, r.split_share_bp
              FROM rules r WHERE r.deleted_ms IS NULL
              ORDER BY r.priority, r.id",
             acc = crate::rules::ACCOUNT_SET_SQL
@@ -115,14 +115,15 @@ impl Vault {
                     enabled: r.get::<_, i64>(11)? != 0,
                     match_count: r.get::<_, i64>(12)? as u32,
                     tag_ids: crate::tags::rule_tag_ids(&r.get::<_, String>(13)?, &tags),
-                    split: match r.get::<_, i64>(15)? {
-                        0 => None,
-                        amount_cents => Some(RuleSplit {
+                    split: match (r.get::<_, i64>(15)?, r.get::<_, i64>(16)?) {
+                        (0, 0) => None,
+                        (amount_cents, share_bp) => Some(RuleSplit {
                             category_id: split_categories
                                 .get(&r.get::<_, String>(14)?)
                                 .copied()
                                 .unwrap_or(0),
                             amount_cents,
+                            share_bp,
                         }),
                     },
                 },

@@ -7168,6 +7168,17 @@
         }
       }
     },
+    "Anteil in %" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share in %"
+          }
+        }
+      }
+    },
     "Anteil in Prozent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14234,6 +14245,17 @@
         }
       }
     },
+    "Der Rest bekommt die Kategorie der Regel. Der Anteil wird auf den Cent gerundet. Vorgemerkte Buchungen werden erst nach der Buchung aufgeteilt. Bereits aufgeteilte Buchungen ändern sich nicht." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rest gets the rule's category. The share is rounded to the cent. Pending bookings are split only once they are booked. Bookings that are already split do not change."
+          }
+        }
+      }
+    },
     "Der Rest in der ersten Zeile ist negativ und bucht die anderen Teile gegen. Ist das nicht gewollt, bitte die Beträge prüfen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18194,6 +18216,17 @@
         }
       }
     },
+    "Einen Teil abteilen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split off a part"
+          }
+        }
+      }
+    },
     "Einfach" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20184,13 +20217,13 @@
         }
       }
     },
-    "Festen Betrag abteilen" : {
+    "Fester Betrag" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Split off a fixed amount"
+            "value" : "Fixed amount"
           }
         }
       }
@@ -25998,13 +26031,13 @@
         }
       }
     },
-    "Kategorie für diesen Betrag" : {
+    "Kategorie für diesen Teil" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Category for this amount"
+            "value" : "Category for this part"
           }
         }
       }
@@ -37033,6 +37066,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Protocol error: %@"
+          }
+        }
+      }
+    },
+    "Prozent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Percent"
           }
         }
       }
