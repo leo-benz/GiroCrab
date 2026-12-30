@@ -1159,6 +1159,21 @@ pub struct Rule {
     #[uniffi(default)]
     #[cfg_attr(feature = "serde", serde(default))]
     pub tag_ids: Vec<i64>,
+    /// Splits the bookings the rule categorises: a fixed amount goes to another category, the
+    /// rest to `category_id`.
+    #[uniffi(default)]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub split: Option<RuleSplit>,
+}
+
+/// The part a rule takes off every booking it categorises.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RuleSplit {
+    /// 0 = no category (its category was deleted): the part stays without one.
+    pub category_id: i64,
+    /// Always positive; the part gets the sign of the booking.
+    pub amount_cents: i64,
 }
 
 /// For the rule list (#580): the bookings an active rule that adds tags matches

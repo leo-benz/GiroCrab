@@ -310,6 +310,11 @@ impl RuleSet {
         &self.rules
     }
 
+    /// The rules as stored, in priority order.
+    pub(crate) fn sources(&self) -> impl Iterator<Item = &Rule> {
+        self.rules.iter().map(|r| &r.rule)
+    }
+
     pub(crate) fn released(&self) -> &HashSet<i64> {
         &self.released
     }
@@ -456,6 +461,7 @@ mod tests {
             enabled: true,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         }
     }
 

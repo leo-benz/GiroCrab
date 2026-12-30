@@ -686,6 +686,10 @@ data class Rule(
     val priority: Int = 0,
     /** How many bookings the rule categorised — filled by `list_rules`, 0 for a fresh rule. */
     val matchCount: Int = 0,
+    /** Fixed amount the rule splits off; null = no split. Kept when the rule is edited here. */
+    val splitCents: Long? = null,
+    /** Category of that amount; null = none. */
+    val splitCategoryId: String? = null,
 ) {
     /** An action is a category or at least one tag; the core has tag-only rules (#580). */
     val hasAction: Boolean get() = categoryId != null || tagIds.isNotEmpty()

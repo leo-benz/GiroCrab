@@ -493,6 +493,8 @@ fun RuleEditorDialog(
         accountIds = initial?.accountIds ?: emptySet(),
         priority = priority,
         matchCount = initial?.matchCount ?: 0,
+        splitCents = initial?.splitCents,
+        splitCategoryId = initial?.splitCategoryId,
     )
     // The demo snapshot has no core to ask, so it can neither preview nor apply.
     val hasCore = !state.demoActive

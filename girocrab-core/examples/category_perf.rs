@@ -532,6 +532,7 @@ fn main() {
                 enabled: true,
                 match_count: 0,
                 tag_ids: vec![tags[0].id],
+                split: None,
             })
             .unwrap();
         time("apply_rules(open), one tag rule", || {
@@ -686,6 +687,7 @@ fn small_results(vault: &Vault, all: &[girocrab_core::models::Booking]) {
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     };
     time("preview_rule(limit 20), newest bookings match", || {
         assert!(!vault.preview_rule(rule(&word), 20).unwrap().is_empty())

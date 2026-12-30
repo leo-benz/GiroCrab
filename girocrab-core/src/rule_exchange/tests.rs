@@ -50,6 +50,7 @@ fn rule(name: &str, category_id: i64, accounts: Vec<i64>, tags: Vec<i64>) -> Rul
         enabled: true,
         match_count: 0,
         tag_ids: tags,
+        split: None,
     }
 }
 

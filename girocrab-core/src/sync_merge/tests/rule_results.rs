@@ -284,3 +284,56 @@ fn folding_copies_leaves_the_copys_rule_result_out() {
     fold_booking_edits(&a.db().unwrap(), 1, 2).unwrap();
     assert_eq!(bk_cat(&a, 1), "Fun/manual");
 }
+
+/// Two devices whose rule splits the same booking agree on its parts, and a split edited by
+/// hand on one of them wins, whichever ran the rule later.
+#[test]
+fn a_split_by_a_rule_converges_and_gives_way_to_one_by_hand() {
+    let parts = |v: &Vault| {
+        let parts = v.list_transaction_splits(1).unwrap();
+        parts.iter().map(|p| p.amount_cents).collect::<Vec<_>>()
+    };
+    let split_rule = |a: &Vault, b: &Vault, rule: i64| {
+        a.save_rule(crate::models::Rule {
+            id: rule,
+            split: Some(crate::models::RuleSplit {
+                category_id: cat(a, "Fun"),
+                amount_cents: 1,
+            }),
+            ..plain_rule(cat(a, "Food"), "Shop")
+        })
+        .unwrap();
+        merge(b, a);
+        let there = b.list_rules().unwrap();
+        let split = there.iter().find_map(|r| r.split.clone()).unwrap();
+        assert_eq!((split.category_id, split.amount_cents), (cat(b, "Fun"), 1));
+    };
+    each_order(
+        "rr-split",
+        |a, b, rule| {
+            split_rule(a, b, rule);
+            for v in [a, b] {
+                v.apply_rules(true).unwrap();
+            }
+        },
+        |v| assert_eq!(parts(v).len(), 2),
+    );
+    each_order(
+        "rr-split-hand",
+        |a, b, rule| {
+            split_rule(a, b, rule);
+            a.apply_rules(true).unwrap();
+            let total: i64 = parts(a).iter().sum();
+            let part = |amount_cents| crate::models::TransactionSplitInput {
+                uuid: None,
+                category_id: None,
+                amount_cents,
+                note: String::new(),
+            };
+            a.set_transaction_splits(1, vec![part(total + 7), part(-7)])
+                .unwrap();
+            b.apply_rules(true).unwrap();
+        },
+        |v| assert_eq!(parts(v)[1], -7),
+    );
+}

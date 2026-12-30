@@ -5515,6 +5515,7 @@ mod tests {
             enabled: true,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         };
         // unstamped as after a fetch, stamped as after "apply rule"
         let posted = [0, 100].map(|stamp| {

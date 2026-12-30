@@ -161,6 +161,8 @@
 //! - 82: `transaction_splits.tags_ms`, the edit stamp of one part's tags (#2773); NULL = the
 //!   booking's `transactions.tags_ms`.
 //! - 83: `hidden_part_tags`, the tags of entries a booking does not show at the moment (#3974).
+//! - 84: rules that split a booking: `rules.split_cents` (0 = no split) goes to the category
+//!   `rules.split_category_uuid`, the rest to the rule's category.
 //!
 //! Schema changes are a new step at the end of [`STEPS`]; never edit an
 //! existing step. After a bump, run
@@ -260,6 +262,7 @@ const STEPS: &[Step] = &[
     Step::Sql(""),                              // 81: counter-booking rules (#3510)
     Step::Hook(crate::tags::part_stamps),       // 82 (#2773)
     Step::Sql(crate::tags::HIDDEN_PART_TAGS),   // 83 (#3974)
+    Step::Hook(rule_splits),                    // 84
 ];
 
 fn advanzia_category_provenance(conn: &Connection) -> CoreResult<()> {
@@ -567,6 +570,19 @@ fn rule_tags(conn: &Connection) -> CoreResult<()> {
     }
     if !has_column(conn, "main", "rules", "tag_uuids")? {
         conn.execute_batch("ALTER TABLE rules ADD COLUMN tag_uuids TEXT NOT NULL DEFAULT '';")?;
+    }
+    Ok(())
+}
+
+/// Step 84: the fixed amount a rule splits off and its category. Idempotent like [`item_refs`].
+fn rule_splits(conn: &Connection) -> CoreResult<()> {
+    for (col, def) in [
+        ("split_category_uuid", "TEXT NOT NULL DEFAULT ''"),
+        ("split_cents", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !has_column(conn, "main", "rules", col)? {
+            conn.execute_batch(&format!("ALTER TABLE rules ADD COLUMN {col} {def};"))?;
+        }
     }
     Ok(())
 }
@@ -1762,7 +1778,7 @@ pub(crate) mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 83);
+        assert_eq!(SCHEMA_VERSION, 84);
     }
 
     /// A vault written by schema 55 with a pair from the switch to camt whose

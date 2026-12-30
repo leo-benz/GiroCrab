@@ -7586,6 +7586,17 @@
         }
       }
     },
+    "Aufteilen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split"
+          }
+        }
+      }
+    },
     "Aufteilen …" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13893,6 +13904,17 @@
         }
       }
     },
+    "Der Rest bekommt die Kategorie der Regel. Buchungen bis zu diesem Betrag werden nicht aufgeteilt, vorgemerkte erst nach der Buchung. Bereits aufgeteilte Buchungen ändern sich nicht." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rest gets the rule's category. Bookings up to this amount are not split, pending ones only once they are booked. Bookings that are already split do not change."
+          }
+        }
+      }
+    },
     "Der Rest in der ersten Zeile ist negativ und bucht die anderen Teile gegen. Ist das nicht gewollt, bitte die Beträge prüfen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19746,6 +19768,17 @@
         }
       }
     },
+    "Festen Betrag abteilen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split off a fixed amount"
+          }
+        }
+      }
+    },
     "Fester Zwischenraum" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25424,6 +25457,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Category"
+          }
+        }
+      }
+    },
+    "Kategorie für diesen Betrag" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Category for this amount"
           }
         }
       }

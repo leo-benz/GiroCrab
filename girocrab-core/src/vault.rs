@@ -41,6 +41,7 @@ mod print;
 mod rah10;
 mod rules;
 mod settings;
+pub(crate) mod split_rules;
 mod transfer_pairs;
 
 pub(crate) use bookings::{LIVE_BOOKINGS_SQL, PENDING_SQL, enrich, sql_int_list};

@@ -167,7 +167,7 @@ struct RuleEditorView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 // rule names are mostly payees ("Miete Müller")
                                 Text(rule.name).lineLimit(2).sensitive()
-                                Text("→ " + categoryName(rule.categoryId)).appFont(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text("→ " + targetName(rule)).appFont(.caption).foregroundStyle(.secondary).lineLimit(2)
                                     .sensitive(.labels)
                                 if !rule.tagIds.isEmpty {
                                     Text(tagNames(rule.tagIds)).appFont(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -362,6 +362,12 @@ struct RuleEditorView: View {
         return model.categories.first { $0.id == id }?.path ?? "?"
     }
 
+    /// "Hausgeld + Nebenkosten" for a rule that splits.
+    private func targetName(_ rule: Rule) -> String {
+        guard let split = rule.split else { return categoryName(rule.categoryId) }
+        return categoryName(rule.categoryId) + " + " + (split.categoryId == 0 ? "?" : categoryName(split.categoryId))
+    }
+
     private func tagNames(_ ids: [Int64]) -> String {
         model.tags.filter { ids.contains($0.id) }.map { "#" + $0.name }.joined(separator: " ")
     }
@@ -444,6 +450,7 @@ struct RuleForm: View {
                         .foregroundStyle(rule.categoryId == 0 && rule.tagIds.isEmpty ? Theme.warning : .secondary)
                         .leadingFooter()
                 }
+                if rule.matchKind != .counterBooking || rule.split != nil { RuleSplitSection(rule: $rule) }
                 Section {
                     if rule.matchKind != .expression {
                         Picker("Suchen in", selection: $rule.field) {
@@ -545,7 +552,7 @@ struct RuleForm: View {
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(rule.pattern.trimmingCharacters(in: .whitespaces).isEmpty || preview.error != nil
-                              || (rule.categoryId == 0 && rule.tagIds.isEmpty))
+                              || (rule.categoryId == 0 && rule.tagIds.isEmpty) || rule.splitIncomplete)
                     .confirmationDialog("Auf welche Buchungen soll die Regel angewendet werden?",
                                         isPresented: $showSaveScope, titleVisibility: .visible) {
                         Button("Nur unkategorisierte Buchungen") { onSave(rule, true) }

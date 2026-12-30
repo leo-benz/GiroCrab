@@ -27,6 +27,7 @@ import uniffi.girocrab_core.MatchKind as CoreMatchKind
 import uniffi.girocrab_core.PlannedKind as CorePlannedKind
 import uniffi.girocrab_core.PlannedPayment as CorePlannedPayment
 import uniffi.girocrab_core.Rule as CoreRule
+import uniffi.girocrab_core.RuleSplit as CoreRuleSplit
 import uniffi.girocrab_core.RuleField as CoreRuleField
 import uniffi.girocrab_core.StandingOrderInfo as CoreStandingOrder
 import uniffi.girocrab_core.SyncLogEntry as CoreSyncLogEntry
@@ -378,6 +379,8 @@ object VaultSnapshotMapper {
         categoryId = row.categoryId.takeIf { it != 0L }?.toString(),
         tagIds = row.tagIds.map { it.toString() }.toSet(),
         enabled = row.enabled,
+        splitCents = row.split?.amountCents,
+        splitCategoryId = row.split?.categoryId?.takeIf { it != 0L }?.toString(),
         minCents = row.minAmountCents,
         maxCents = row.maxAmountCents,
         caseSensitive = row.caseSensitive,
@@ -417,6 +420,9 @@ object VaultSnapshotMapper {
         enabled = rule.enabled,
         matchCount = rule.matchCount.toUInt(),
         tagIds = rule.tagIds.map(::coreRuleId),
+        split = rule.splitCents?.let { cents ->
+            CoreRuleSplit(categoryId = rule.splitCategoryId?.let(::coreRuleId) ?: 0L, amountCents = cents)
+        },
     )
 
     private fun coreRuleId(id: String): Long =
