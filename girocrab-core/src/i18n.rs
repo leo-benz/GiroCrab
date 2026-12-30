@@ -2876,6 +2876,9 @@ fn english(de: &str) -> Option<&'static str> {
         "Der abgeteilte Betrag muss größer als 0 sein." => {
             "The amount split off must be greater than 0."
         }
+        "Der abgeteilte Anteil muss zwischen 0 und 100 % liegen." => {
+            "The share split off must be between 0 and 100 %."
+        }
         // rule / tag export and import (#1057)
         "Die Datei enthält keine Regeln oder Tags aus GiroCrab." => {
             "The file contains no rules or tags from GiroCrab."

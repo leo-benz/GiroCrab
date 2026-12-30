@@ -1,4 +1,4 @@
-//! Rules that split: a fixed amount of every booking they categorise goes to a second category,
+//! Rules that split: a fixed amount or share of every booking they categorise goes to a second category,
 //! the rest keeps the rule's own (`Rule::split`).
 
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,13 @@ pub(crate) fn check(rule: &Rule) -> CoreResult<()> {
             "Zum Aufteilen braucht die Regel eine Kategorie für den Rest. Regeln für Umbuchungen teilen nicht auf.",
         )));
     }
-    if split.amount_cents <= 0 {
+    if split.share_bp != 0 {
+        if split.amount_cents != 0 || !(1..10_000).contains(&split.share_bp) {
+            return Err(CoreError::invalid(tr(
+                "Der abgeteilte Anteil muss zwischen 0 und 100 % liegen.",
+            )));
+        }
+    } else if split.amount_cents <= 0 {
         return Err(CoreError::invalid(tr(
             "Der abgeteilte Betrag muss größer als 0 sein.",
         )));
@@ -44,8 +50,14 @@ pub(crate) fn store(conn: &Connection, id: i64, split: Option<&RuleSplit>) -> Co
             })?,
     };
     conn.execute(
-        "UPDATE rules SET split_category_uuid = ?2, split_cents = ?3 WHERE id = ?1",
-        params![id, uuid, split.map_or(0, |s| s.amount_cents)],
+        "UPDATE rules SET split_category_uuid = ?2, split_cents = ?3, split_share_bp = ?4
+          WHERE id = ?1",
+        params![
+            id,
+            uuid,
+            split.map_or(0, |s| s.amount_cents),
+            split.map_or(0, |s| s.share_bp)
+        ],
     )?;
     Ok(())
 }
@@ -90,7 +102,7 @@ impl Vault {
         Self::split_categorised(conn, rule, only, true)
     }
 
-    /// Left with the rule's category alone: a booking not larger than the split-off amount, one
+    /// Left with the rule's category alone: a booking too small to leave both parts an amount, one
     /// the bank has not booked yet (it is split once it is) and one linked to a loan by hand.
     fn split_categorised(
         conn: &Connection,
@@ -125,7 +137,9 @@ impl Vault {
             .query_map(params_from_iter(ids_json), |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
         for (id, amount) in rows {
-            let off = split.amount_cents * amount.signum();
+            let Some(off) = split.part_of(amount) else {
+                continue;
+            };
             let part = |category: i64, amount_cents| TransactionSplitInput {
                 uuid: None,
                 category_id: (category != 0).then_some(category),

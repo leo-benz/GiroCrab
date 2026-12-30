@@ -60,8 +60,15 @@ impl Setup {
             split: Some(RuleSplit {
                 category_id: self.utilities,
                 amount_cents: cents,
+                share_bp: 0,
             }),
         }
+    }
+
+    fn share_rule(&self, share_bp: i64) -> Rule {
+        let mut rule = self.rule(0);
+        rule.split.as_mut().unwrap().share_bp = share_bp;
+        rule
     }
 
     fn book(&self, external_id: &str, cents: i64) -> i64 {
@@ -262,4 +269,57 @@ fn a_rules_file_carries_the_split() {
     let rules = s.v.list_rules().unwrap();
     let back = rules.iter().find(|r| r.name == "WEG").unwrap();
     assert_eq!(back.split, s.rule(12_000).split);
+}
+
+#[test]
+fn a_share_follows_the_amount_of_the_booking() {
+    let s = setup();
+    s.v.save_rule(s.share_rule(5_098)).unwrap();
+    for (external_id, cents, rest, part) in [
+        ("T1", -12_480, -6_118, -6_362),
+        ("T2", -13_104, -6_424, -6_680),
+        ("T3", 12_480, 6_118, 6_362),
+    ] {
+        let id = s.book(external_id, cents);
+        s.fetched(id);
+        assert_eq!(
+            s.parts(id),
+            [(Some(s.house), rest), (Some(s.utilities), part)]
+        );
+    }
+}
+
+#[test]
+fn a_share_that_leaves_a_part_empty_does_not_split() {
+    let s = setup();
+    s.v.save_rule(s.share_rule(5_098)).unwrap();
+    for (external_id, cents) in [("T1", -1), ("T2", 0)] {
+        let id = s.book(external_id, cents);
+        s.fetched(id);
+        assert!(s.parts(id).is_empty());
+        assert_eq!(s.category(id), Some(s.house));
+    }
+}
+
+#[test]
+fn a_share_outside_its_range_or_next_to_an_amount_is_refused() {
+    let s = setup();
+    for share_bp in [-1, 10_000, 12_000] {
+        assert!(s.v.save_rule(s.share_rule(share_bp)).is_err());
+    }
+    let mut both = s.share_rule(5_000);
+    both.split.as_mut().unwrap().amount_cents = 100;
+    assert!(s.v.save_rule(both).is_err());
+}
+
+#[test]
+fn a_rules_file_carries_the_share() {
+    let s = setup();
+    let id = s.v.save_rule(s.share_rule(5_098)).unwrap();
+    let file = s.v.export_rules(vec![id]).unwrap();
+    s.v.delete_rule(id).unwrap();
+    assert_eq!(s.v.import_rules_and_tags(file).unwrap().rules_imported, 1);
+    let rules = s.v.list_rules().unwrap();
+    let back = rules.iter().find(|r| r.name == "WEG").unwrap();
+    assert_eq!(back.split, s.share_rule(5_098).split);
 }

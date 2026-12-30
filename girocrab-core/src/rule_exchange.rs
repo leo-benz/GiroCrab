@@ -167,7 +167,7 @@ struct RuleEntry {
     /// Names of the tags the rule adds (entries of `tags`).
     #[serde(default)]
     tags: Vec<String>,
-    /// The fixed amount the rule splits off, and its category.
+    /// The fixed amount or share the rule splits off, and its category.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     split: Option<SplitEntry>,
 }
@@ -177,7 +177,15 @@ struct SplitEntry {
     /// `None`: the part has no category.
     #[serde(default)]
     category: Option<CategoryRef>,
+    #[serde(default)]
     amount_cents: i64,
+    /// Hundredths of a percent, instead of `amount_cents`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    share_bp: i64,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 fn enabled_default() -> bool {
@@ -538,6 +546,7 @@ fn plan_rule(
             Ok(category_id) => Some(RuleSplit {
                 category_id,
                 amount_cents: s.amount_cents,
+                share_bp: s.share_bp,
             }),
             Err(skip) => return skip,
         },
@@ -698,6 +707,7 @@ impl Vault {
                     split: r.split.as_ref().map(|s| SplitEntry {
                         category: category_ref(s.category_id),
                         amount_cents: s.amount_cents,
+                        share_bp: s.share_bp,
                     }),
                     accounts: r
                         .account_ids

@@ -27,8 +27,8 @@ struct RuleBody {
     enabled: bool,
     /// The tags the rule adds (#580): a JSON array of tag uuids, "" = none.
     tags: String,
-    /// Uuid of the category a fixed amount goes to, and that amount (0 = no split).
-    split: (String, i64),
+    /// Uuid of the category a part goes to, its fixed amount and its share (both 0 = no split).
+    split: (String, i64, i64),
 }
 
 impl RuleBody {
@@ -41,7 +41,13 @@ impl RuleBody {
             self.min,
             self.max,
             self.account.as_deref(),
-            &rule_target_key(&self.category, &self.tags, &self.split.0, self.split.1),
+            &rule_target_key(
+                &self.category,
+                &self.tags,
+                &self.split.0,
+                self.split.1,
+                self.split.2,
+            ),
         )
     }
 }
@@ -94,7 +100,7 @@ type RawRule = (
     Option<i64>,
     Option<String>,
     String,
-    (String, i64),
+    (String, i64, i64),
 );
 
 fn load_rules(conn: &Connection, schema: &str) -> CoreResult<Vec<RawRule>> {
@@ -120,10 +126,16 @@ fn load_rules(conn: &Connection, schema: &str) -> CoreResult<Vec<RawRule>> {
     } else {
         "'', 0"
     };
+    // only fixed amounts before step 85
+    let share = if has_column(conn, schema, "rules", "split_share_bp")? {
+        "r.split_share_bp"
+    } else {
+        "0"
+    };
     let sql = format!(
         "SELECT r.id, r.uuid, r.name, r.category_id, r.field, r.match_kind, r.pattern,
                 r.case_sensitive, r.min_amount_cents, r.max_amount_cents, {accounts},
-                r.priority, r.enabled, r.updated_ms, r.deleted_ms, r.merged_into, {tags}, {split}
+                r.priority, r.enabled, r.updated_ms, r.deleted_ms, r.merged_into, {tags}, {split}, {share}
          FROM {schema}.rules r ORDER BY r.id"
     );
     let rows = conn
@@ -147,7 +159,7 @@ fn load_rules(conn: &Connection, schema: &str) -> CoreResult<Vec<RawRule>> {
                 r.get(14)?,
                 r.get(15)?,
                 r.get(16)?,
-                (r.get(17)?, r.get(18)?),
+                (r.get(17)?, r.get(18)?, r.get(19)?),
             ))
         })?
         .collect::<Result<_, _>>()?;
@@ -402,7 +414,8 @@ pub(crate) fn merge_rules(
                     pattern = ?6, case_sensitive = ?7, min_amount_cents = ?8,
                     max_amount_cents = ?9, account_id = ?10, priority = ?11, enabled = ?12,
                     updated_ms = ?13, deleted_ms = ?14, merged_into = ?15, tag_uuids = ?16,
-                    split_category_uuid = ?17, split_cents = ?18
+                    split_category_uuid = ?17, split_cents = ?18,
+                    split_share_bp = ?19
              WHERE id = ?1",
             params![
                 ids[&r.uuid],
@@ -422,7 +435,8 @@ pub(crate) fn merge_rules(
                 r.merged_into,
                 b.tags,
                 b.split.0,
-                b.split.1
+                b.split.1,
+                b.split.2
             ],
         )?;
         crate::rules::store_rule_accounts(conn, ids[&r.uuid], &r.account_ids)?;

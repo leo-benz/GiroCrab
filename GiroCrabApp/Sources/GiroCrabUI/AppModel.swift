@@ -1646,12 +1646,16 @@ public final class AppModel {
             // a rule that only adds tags (#580)
             reloadRules()
             openRuleEditor(draft: rules.first { $0.categoryId == 0 } ?? rules.first)
-        case "rule-split":
-            // a rule that splits off a fixed amount
+        case "rule-split", "rule-split-share":
+            // a rule that splits off a fixed amount or a share
             var draft = newRuleDraft()
             draft.name = "Hausgeld"
             draft.pattern = "Miete"
             draft.split = RuleSplit(categoryId: categories.last { $0.id != draft.categoryId }?.id ?? 0, amountCents: 12_000)
+            if name == "rule-split-share" {
+                draft.split?.amountCents = 0
+                draft.split?.shareBp = 5_098
+            }
             openRuleEditor(draft: draft)
         case "palette":
             showCommandPalette = true

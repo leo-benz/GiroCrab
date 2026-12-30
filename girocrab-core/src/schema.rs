@@ -163,6 +163,8 @@
 //! - 83: `hidden_part_tags`, the tags of entries a booking does not show at the moment (#3974).
 //! - 84: rules that split a booking: `rules.split_cents` (0 = no split) goes to the category
 //!   `rules.split_category_uuid`, the rest to the rule's category.
+//! - 85: `rules.split_share_bp`: that part as a share of the booking (hundredths of a percent)
+//!   instead of a fixed amount; 0 = `split_cents` applies.
 //!
 //! Schema changes are a new step at the end of [`STEPS`]; never edit an
 //! existing step. After a bump, run
@@ -263,6 +265,7 @@ const STEPS: &[Step] = &[
     Step::Hook(crate::tags::part_stamps),       // 82 (#2773)
     Step::Sql(crate::tags::HIDDEN_PART_TAGS),   // 83 (#3974)
     Step::Hook(rule_splits),                    // 84
+    Step::Hook(rule_split_share),               // 85
 ];
 
 fn advanzia_category_provenance(conn: &Connection) -> CoreResult<()> {
@@ -583,6 +586,16 @@ fn rule_splits(conn: &Connection) -> CoreResult<()> {
         if !has_column(conn, "main", "rules", col)? {
             conn.execute_batch(&format!("ALTER TABLE rules ADD COLUMN {col} {def};"))?;
         }
+    }
+    Ok(())
+}
+
+/// Step 85: the part a rule splits off as a share. Idempotent like [`item_refs`].
+fn rule_split_share(conn: &Connection) -> CoreResult<()> {
+    if !has_column(conn, "main", "rules", "split_share_bp")? {
+        conn.execute_batch(
+            "ALTER TABLE rules ADD COLUMN split_share_bp INTEGER NOT NULL DEFAULT 0;",
+        )?;
     }
     Ok(())
 }
@@ -1778,7 +1791,7 @@ pub(crate) mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 84);
+        assert_eq!(SCHEMA_VERSION, 85);
     }
 
     /// A vault written by schema 55 with a pair from the switch to camt whose

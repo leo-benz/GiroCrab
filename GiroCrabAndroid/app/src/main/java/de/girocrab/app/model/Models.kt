@@ -688,6 +688,8 @@ data class Rule(
     val matchCount: Int = 0,
     /** Fixed amount the rule splits off; null = no split. Kept when the rule is edited here. */
     val splitCents: Long? = null,
+    /** Share the rule splits off instead, in hundredths of a percent; 0 = fixed amount. */
+    val splitShareBp: Long = 0,
     /** Category of that amount; null = none. */
     val splitCategoryId: String? = null,
 ) {

@@ -22,7 +22,7 @@ import Foundation
 ///  --demo-sheet account-selection|transfer|moneymoney|moneymoney-db|moneymoney-db:categories|moneymoney-db:done|recurring|print|export|rules|palette|sidebar|
 ///               categorizer|payee-match|payee-close|payee-nomatch|error|rule-edit|rule-edit:<name>|icon-color|category|icon-color-category|
 ///               asset|asset-edit|asset-values|asset-quantities|mandate|collection|collection-files|mandate-select|
-///               tags|tags-accounts|tag-filter|rule-tags|rule-split|position-history|price-import|stored-prices|loaded-prices|split|sync-run|sync-run-done|
+///               tags|tags-accounts|tag-filter|rule-tags|rule-split|rule-split-share|position-history|price-import|stored-prices|loaded-prices|split|sync-run|sync-run-done|
 ///               delete-bookings|duplicates
 ///                         (demo) open that sheet pre-filled with fictional data,
 ///                         for README / PR screenshots
