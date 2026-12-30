@@ -112,6 +112,7 @@ impl Fx {
             enabled: true,
             match_count: 0,
             tag_ids: tags.to_vec(),
+            split: None,
         };
         self.v.save_rule(rule).unwrap();
     }

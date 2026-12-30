@@ -1668,6 +1668,13 @@ public final class AppModel {
             // a rule that only adds tags (#580)
             reloadRules()
             openRuleEditor(draft: rules.first { $0.categoryId == 0 } ?? rules.first)
+        case "rule-split":
+            // a rule that splits off a fixed amount
+            var draft = newRuleDraft()
+            draft.name = "Hausgeld"
+            draft.pattern = "Miete"
+            draft.split = RuleSplit(categoryId: categories.last { $0.id != draft.categoryId }?.id ?? 0, amountCents: 12_000)
+            openRuleEditor(draft: draft)
         case "palette":
             showCommandPalette = true
         #if os(iOS)

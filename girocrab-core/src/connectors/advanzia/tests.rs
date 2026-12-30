@@ -1083,6 +1083,7 @@ fn advanzia_copies_edits_while_hold_is_open_but_never_to_a_later_duplicate() {
             enabled: true,
             match_count: 0,
             tag_ids: vec![],
+            split: None,
         })
         .unwrap();
 
@@ -1345,6 +1346,7 @@ fn apply_hold_rule(v: &Vault, category: i64) {
         enabled: true,
         match_count: 0,
         tag_ids: vec![],
+        split: None,
     })
     .unwrap();
     v.apply_rules(true).unwrap();

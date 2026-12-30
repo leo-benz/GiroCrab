@@ -349,6 +349,7 @@ pub fn validate_rule(
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     });
     rule.name = name.to_string();
     rule.pattern = pattern.to_string();

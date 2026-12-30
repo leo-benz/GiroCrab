@@ -2890,6 +2890,12 @@ fn english(de: &str) -> Option<&'static str> {
         "Die Regel braucht eine Kategorie oder mindestens einen Tag." => {
             "The rule needs a category or at least one tag."
         }
+        "Zum Aufteilen braucht die Regel eine Kategorie für den Rest. Regeln für Umbuchungen teilen nicht auf." => {
+            "To split, the rule needs a category for the rest. Rules for transfers do not split."
+        }
+        "Der abgeteilte Betrag muss größer als 0 sein." => {
+            "The amount split off must be greater than 0."
+        }
         // rule / tag export and import (#1057)
         "Die Datei enthält keine Regeln oder Tags aus GiroCrab." => {
             "The file contains no rules or tags from GiroCrab."

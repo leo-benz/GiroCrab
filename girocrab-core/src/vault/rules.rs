@@ -80,7 +80,7 @@ impl Vault {
             "SELECT r.id, r.name, IFNULL(r.category_id, 0), r.field, r.match_kind, r.pattern, r.case_sensitive,
                     r.min_amount_cents, r.max_amount_cents, {acc}, r.priority, r.enabled,
                     (SELECT count(*) FROM transactions t WHERE t.rule_id = r.id AND t.deleted_ms IS NULL),
-                    r.tag_uuids
+                    r.tag_uuids, r.split_category_uuid, r.split_cents
              FROM rules r WHERE r.deleted_ms IS NULL
              ORDER BY r.priority, r.id",
             acc = crate::rules::ACCOUNT_SET_SQL
@@ -90,6 +90,7 @@ impl Vault {
             .query_map([], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         let tags = crate::tags::live_tag_ids_by_uuid(conn)?;
+        let split_categories = super::split_rules::live_categories(conn)?;
         let rows = stmt.query_map([], |r| {
             let stored = crate::rules::parse_account_ids(&r.get::<_, rusqlite::types::Value>(9)?);
             Ok((
@@ -114,6 +115,16 @@ impl Vault {
                     enabled: r.get::<_, i64>(11)? != 0,
                     match_count: r.get::<_, i64>(12)? as u32,
                     tag_ids: crate::tags::rule_tag_ids(&r.get::<_, String>(13)?, &tags),
+                    split: match r.get::<_, i64>(15)? {
+                        0 => None,
+                        amount_cents => Some(RuleSplit {
+                            category_id: split_categories
+                                .get(&r.get::<_, String>(14)?)
+                                .copied()
+                                .unwrap_or(0),
+                            amount_cents,
+                        }),
+                    },
                 },
             ))
         })?;
@@ -155,8 +166,10 @@ impl Vault {
         only_uncategorised: bool,
     ) -> CoreResult<(HashSet<i64>, HashSet<i64>)> {
         let set = Self::rule_set(conn, RuleScope::new(only_uncategorised, None))?;
-        let changed = Self::categorise_by_rules(conn, &set, only_uncategorised, None)?;
+        let mut changed = Self::categorise_by_rules(conn, &set, only_uncategorised, None)?;
         let tagged = crate::tags::tag_by_rules(conn, &set, !only_uncategorised, None)?;
+        let scope = only_uncategorised.then(|| changed.clone());
+        changed.extend(Self::split_by_rules(conn, set.sources(), scope.as_ref())?);
         // manual loans (#36): link new bookings by expression, refresh balances
         crate::loans::apply_loan_rules(conn)?;
         // opening balances (#212): balance = opening + bookings since
@@ -176,6 +189,8 @@ impl Vault {
         let changed = Self::categorise_by_rules(conn, &set, true, Some(&ids))?;
         let to_tag = new.union(&changed).copied().collect();
         crate::tags::tag_by_rules(conn, &set, false, Some(&to_tag))?;
+        // `new` too: a booking that was pending has its category already
+        Self::split_by_rules(conn, set.sources(), Some(&to_tag))?;
         crate::loans::apply_loan_rules_to(conn, new)?;
         // balance = opening + bookings since, also when bookings only went (#212)
         crate::opening_balance::refresh_all(conn)?;
@@ -207,6 +222,7 @@ impl Vault {
         let set = Self::rule_set(conn, RuleScope::new(true, Some(ids)))?;
         let changed = Self::categorise_by_rules(conn, &set, true, Some(ids))?;
         crate::tags::tag_by_rules(conn, &set, false, Some(ids))?;
+        Self::split_by_rules(conn, set.sources(), Some(&changed))?;
         // a merge can put a category next to the kept copy's split (#1662): one sweep over the ids
         if !ids.is_empty() {
             let ids: Vec<i64> = ids.iter().copied().collect();
@@ -366,6 +382,7 @@ impl Vault {
                 "Die Regel braucht eine Kategorie oder mindestens einen Tag.",
             )));
         }
+        super::split_rules::check(&rule)?;
         let db = self.db()?;
         // One transaction: a rule row without its account links would read as
         // "all accounts" (`parse_account_ids`).
@@ -426,6 +443,7 @@ impl Vault {
             crate::rules::store_rule_accounts(&tx, rule.id, &rule.account_ids)?;
             rule.id
         };
+        super::split_rules::store(&tx, id, rule.split.as_ref())?;
         tx.commit()?;
         Ok(id)
     }
@@ -623,6 +641,8 @@ impl Vault {
                 update.execute(params![category, rule_id, id])?;
                 changed.insert(id);
             }
+            let scope = only_uncategorized.then(|| changed.clone());
+            changed.extend(Self::split_by_rule(&tx, rule, scope.as_ref())?);
         }
         tx.commit()?;
         Ok(changed.len() as u32)
@@ -755,6 +775,7 @@ mod expression_rule_tests {
             enabled: true,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         };
         let id = v.save_rule(rule.clone()).unwrap();
         let listed = v.list_rules().unwrap();
@@ -871,6 +892,7 @@ mod split_rule_tests {
             enabled: true,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         })
         .unwrap();
         v.apply_rules(false).unwrap();
@@ -943,6 +965,7 @@ mod multi_account_rule_tests {
             enabled: true,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         };
         let id = v.save_rule(rule).unwrap();
         let saved = v
@@ -1021,6 +1044,7 @@ mod preview_tests {
             enabled: false,
             match_count: 0,
             tag_ids: Vec::new(),
+            split: None,
         };
         // Read like the booking list, newest first.
         let expenses: Vec<String> = v

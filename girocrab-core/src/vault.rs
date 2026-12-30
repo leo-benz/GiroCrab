@@ -41,6 +41,7 @@ mod print;
 mod rah10;
 mod rules;
 mod settings;
+pub(crate) mod split_rules;
 mod transfer_pairs;
 
 pub use backup::replaced::RestorePreview;

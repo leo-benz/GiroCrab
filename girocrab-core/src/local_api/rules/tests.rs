@@ -84,6 +84,7 @@ fn app_rule(v: &Vault, name: &str, field: RuleField, accounts: Vec<i64>) -> i64 
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     })
     .unwrap()
 }

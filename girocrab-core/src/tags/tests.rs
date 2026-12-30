@@ -716,6 +716,7 @@ pub(super) fn rule(
         enabled: true,
         match_count: 0,
         tag_ids,
+        split: None,
     }
 }
 

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::i18n::{tr, trf};
-use crate::models::{CategoryRole, MatchKind, Rule, RuleField};
+use crate::models::{CategoryRole, MatchKind, Rule, RuleField, RuleSplit};
 use crate::vault::Vault;
 
 /// `format` of the file; the import refuses anything else.
@@ -167,6 +167,17 @@ struct RuleEntry {
     /// Names of the tags the rule adds (entries of `tags`).
     #[serde(default)]
     tags: Vec<String>,
+    /// The fixed amount the rule splits off, and its category.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    split: Option<SplitEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SplitEntry {
+    /// `None`: the part has no category.
+    #[serde(default)]
+    category: Option<CategoryRef>,
+    amount_cents: i64,
 }
 
 fn enabled_default() -> bool {
@@ -441,6 +452,7 @@ enum Plan {
         account_ids: Vec<i64>,
         /// Accounts of the rule not found here (name or IBAN).
         missing: Vec<String>,
+        split: Option<RuleSplit>,
     },
     /// Not imported; the reason, for the user.
     Skip(String),
@@ -507,16 +519,27 @@ fn plan_rule(
     ) {
         return Plan::Skip(tr("unbekanntes Feld").into());
     }
-    let category_id = match &e.category {
-        None => 0,
-        Some(c) => match resolve_category(c, cats) {
-            Some(id) => id,
-            None => {
-                return Plan::Skip(trf(
-                    "Kategorie „{0}“ nicht gefunden",
-                    &[&c.path.join(" › ")],
-                ));
-            }
+    let category = |c: &Option<CategoryRef>| match c {
+        None => Ok(0),
+        Some(c) => resolve_category(c, cats).ok_or_else(|| {
+            Plan::Skip(trf(
+                "Kategorie „{0}“ nicht gefunden",
+                &[&c.path.join(" › ")],
+            ))
+        }),
+    };
+    let category_id = match category(&e.category) {
+        Ok(id) => id,
+        Err(skip) => return skip,
+    };
+    let split = match &e.split {
+        None => None,
+        Some(s) => match category(&s.category) {
+            Ok(category_id) => Some(RuleSplit {
+                category_id,
+                amount_cents: s.amount_cents,
+            }),
+            Err(skip) => return skip,
         },
     };
     let mut account_ids = Vec::new();
@@ -567,7 +590,11 @@ fn plan_rule(
         enabled: e.enabled,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: split.clone(),
     };
+    if let Err(err) = crate::vault::split_rules::check(&probe) {
+        return Plan::Skip(reason(&err));
+    }
     if let Err(err) = crate::rules::CompiledRule::compile_supported(probe) {
         return Plan::Skip(reason(&err));
     }
@@ -585,6 +612,7 @@ fn plan_rule(
             && r.field == field
             && r.match_kind == match_kind
             && r.category_id == category_id
+            && r.split == split
             && r.case_sensitive == e.case_sensitive
             && r.min_amount_cents == e.min_amount_cents
             && r.max_amount_cents == e.max_amount_cents
@@ -599,6 +627,7 @@ fn plan_rule(
         match_kind,
         account_ids,
         missing,
+        split,
     }
 }
 
@@ -630,6 +659,17 @@ impl Vault {
             .iter()
             .map(|(id, _, name, _)| (*id, name.as_str()))
             .collect();
+        let category_ref = |id: i64| {
+            (id != 0).then(|| {
+                let c = cats.iter().find(|c| c.id == id);
+                CategoryRef {
+                    id,
+                    uuid: c.map(|c| c.uuid.clone()).unwrap_or_default(),
+                    builtin_role: c.and_then(|c| c.builtin_role.clone()),
+                    path: c.map(|c| c.path.clone()).unwrap_or_default(),
+                }
+            })
+        };
         let file = ExchangeFile {
             format: FORMAT.into(),
             version: VERSION,
@@ -654,14 +694,10 @@ impl Vault {
                     min_amount_cents: r.min_amount_cents,
                     max_amount_cents: r.max_amount_cents,
                     enabled: r.enabled,
-                    category: (r.category_id != 0).then(|| {
-                        let c = cats.iter().find(|c| c.id == r.category_id);
-                        CategoryRef {
-                            id: r.category_id,
-                            uuid: c.map(|c| c.uuid.clone()).unwrap_or_default(),
-                            builtin_role: c.and_then(|c| c.builtin_role.clone()),
-                            path: c.map(|c| c.path.clone()).unwrap_or_default(),
-                        }
+                    category: category_ref(r.category_id),
+                    split: r.split.as_ref().map(|s| SplitEntry {
+                        category: category_ref(s.category_id),
+                        amount_cents: s.amount_cents,
                     }),
                     accounts: r
                         .account_ids
@@ -890,7 +926,7 @@ impl Vault {
         let trailing = Vault::trailing_counter_rule(&existing);
         for e in chosen {
             let name = rule_name(e);
-            let (category_id, field, match_kind, account_ids, missing) =
+            let (category_id, field, match_kind, account_ids, missing, split) =
                 match plan_rule(e, &cats, &accs, &existing, &known) {
                     Plan::Skip(reason) => {
                         report.rules_skipped += 1;
@@ -905,7 +941,8 @@ impl Vault {
                         match_kind,
                         account_ids,
                         missing,
-                    } => (category_id, field, match_kind, account_ids, missing),
+                        split,
+                    } => (category_id, field, match_kind, account_ids, missing, split),
                 };
             let mut rule_tags: Vec<i64> = e
                 .tags
@@ -930,6 +967,7 @@ impl Vault {
                 enabled: e.enabled,
                 match_count: 0,
                 tag_ids: rule_tags,
+                split,
             };
             match self.save_rule_before(rule.clone(), trailing) {
                 Ok(id) => {

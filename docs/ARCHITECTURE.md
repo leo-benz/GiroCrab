@@ -88,7 +88,8 @@ and `migrate` runs the missing ones in a single transaction.
 | 81 | No table change: marks vaults that can hold counter-booking rules (#3510), so builds that would read one as a keyword rule refuse to open or merge them |
 | 82 | `transaction_splits.tags_ms`: edit stamp of one part's tags (#2773); NULL = the booking's `tags_ms` |
 | 83 | `hidden_part_tags`: tags and edit stamp of entries a booking does not show at the moment (removed parts; the whole booking while it is split), so a merge in any order still knows them (#3974) |
-| 84+ | future changes; the tables of securities depots are described in `docs/DEPOT_DATENMODELL.md` |
+| 84 | rules that split a booking: `rules.split_cents` (0 = no split) goes to the category `rules.split_category_uuid`, the rest to the rule's category |
+| 85+ | future changes; the tables of securities depots are described in `docs/DEPOT_DATENMODELL.md` |
 
 **Changing the schema**
 

@@ -563,6 +563,7 @@ fn rule_assignment_does_not_stamp() {
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     })
     .unwrap();
     v.apply_rules(false).unwrap();
@@ -600,6 +601,7 @@ fn manual_clear_stamps_and_lets_rules_refill() {
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     })
     .unwrap();
     v.set_transaction_category(1, None).unwrap();
@@ -647,6 +649,7 @@ fn plain_rule(category_id: i64, pattern: &str) -> crate::models::Rule {
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     }
 }
 
@@ -2241,6 +2244,7 @@ fn soft_deleted_rows_appear_in_no_public_api() {
         enabled: true,
         match_count: 0,
         tag_ids: Vec::new(),
+        split: None,
     };
     for p in ["Autobank", "Musterbank", "a"] {
         both!(format!("preview_rule({p})"), |v| v

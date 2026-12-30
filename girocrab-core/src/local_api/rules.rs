@@ -336,6 +336,7 @@ impl Vault {
             enabled: true,
             match_count: 0,
             tag_ids,
+            split: None,
         };
         // An invalid pattern or a rule without category and tags is the caller's
         // mistake; the core's message names only what the request sent.

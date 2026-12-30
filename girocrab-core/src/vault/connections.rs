@@ -2903,6 +2903,7 @@ mod tests {
                     enabled: true,
                     match_count: 0,
                     tag_ids: vec![],
+                    split: None,
                 })
                 .unwrap();
                 v.apply_rules(true).unwrap();
